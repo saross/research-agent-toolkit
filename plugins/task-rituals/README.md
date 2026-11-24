@@ -31,12 +31,12 @@ The system borrows from three places and adds one idea of its own.
   list, and the weekly review.
 - **Kanban's limit on work in progress:** the focus slots. A hard cap on what is in hand, so that
   starting something new means finishing or dropping something first.
-- **The stand-up and the retrospective** of agile teams, run by one person with an assistant in
-  place of the team.
-- **Its own idea: accountability that escalates.** The original design set out five principles:
-  sequential focus wins; parallel sprawl fails; external accountability works; confrontation
-  beats nagging (state the gap plainly, connect it to what matters, ask what is really
-  happening); and completion counts, not activity.
+- **The stand-up and the retrospective** of agile teams, run by the assistant for the user.
+- **Its own idea: accountability that escalates.** The original design set out five principles
+  to combat the productivity problems particular to the user who built the system: sequential
+  focus wins; parallel sprawl fails; external accountability works; grounded confrontation beats
+  nagging (state the gap plainly, connect it to what matters, ask what is really happening); and
+  completion counts, not activity.
 
 ## Commands
 
