@@ -3,8 +3,8 @@
 Last updated: YYYY-MM-DD
 Last retro: none yet
 
-The rituals read these values. Change them when the evidence says to, usually at a retro, and
-record each change in the log below.
+The rituals read these values. Change them when you have the evidence to improve a setting or if
+something isn't working for you, usually at a retro. Record each change in the log below.
 
 ## Parameters
 
