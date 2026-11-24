@@ -95,7 +95,9 @@ Where there is a gap, ask; don't fill it.
 Fill one row per commitment, in the stand-up's wording, with what happened in the user's words.
 Then fill "Also done", "Estimates", and "Developments". Record scope that grew as information, not
 as failure: "the agenda took the whole afternoon, not an hour" is what the next estimate needs.
-Show the draft, take corrections, and write it to the file.
+Show the draft, take corrections, and write it to the file. Don't hold the write for a question
+the user has not answered: write what is known, and put the open question in "Developments" as
+`Open: <question>`, to be answered at the next stand-up.
 
 ### 3. Closures
 

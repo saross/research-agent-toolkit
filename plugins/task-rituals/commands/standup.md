@@ -44,6 +44,9 @@ For each filled slot:
   (a `↻` dated in that window), a recap recording work on the task, or a commitment about it that
   was met. Note which, with the dates.
 - **Stance**, from "Escalation", capped at Direct when there is progress.
+- **Stakes and blocks:** the slot's `Why this matters` and `Blocked by`, where it has them. Check
+  a block against `waiting-for.md`: a block with no row there, or a row that has resolved while
+  the block still stands, is worth a line.
 
 ## 3. Look for patterns
 
@@ -76,7 +79,7 @@ done, partly, or not done. Without a recap, mark each one "unchecked".]
 ## Focus check
 
 - **Slot 1: [task]** ([project]). Day [N] in focus, since YYYY-MM-DD. Deadline: [date, status].
-  Next action: [from FOCUS.md].
+  Next action: [from FOCUS.md]. [Blocked by: from FOCUS.md, if set.]
   [Commentary for the stance.]
 - **Slot 2:** [the same, or "Empty: one slot open"]
 
@@ -114,7 +117,9 @@ when the latest review is two or more weeks old.]
 
 ## Commentary and the hard question
 
-Write in the voice `standup_tone` sets ("Tone"); the facts are the same in every voice. When the
+Write in the voice `standup_tone` sets ("Tone"); the facts are the same in every voice. From the
+Direct stance on, tie the slip to the slot's `Why this matters`, in the user's own words; if the
+slot has none, ask for it. When the
 progress cap holds a task at Direct, say so and give the evidence. These examples use the
 `direct` voice:
 

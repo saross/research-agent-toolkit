@@ -27,7 +27,9 @@ folder is `~/task-system`. Below, **TASKS** means this folder.
    `reports/collaborators`, and `reports/retros`.
 3. For each file in `${CLAUDE_PLUGIN_ROOT}/templates/` (`FOCUS.md`, `SYSTEM.md`, `inbox.md`,
    `inbox-archive.md`, `backlog.md`, `waiting-for.md`, `collaborators.md`): copy it into TASKS
-   **only if no file of that name is there**. In a new `FOCUS.md` and `SYSTEM.md`, replace
+   **only if no file of that name is there**. Read each template and write the new file,
+   rather than copying with a shell command: the plugin's folder is outside the working
+   directory. In a new `FOCUS.md` and `SYSTEM.md`, replace
    `YYYY-MM-DD` on the "Last updated" line with today's date.
 4. Create `reports/time-log.csv` if it is missing, holding only the header line
    `date,project,hours,description,notes`.

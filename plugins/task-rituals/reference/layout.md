@@ -22,6 +22,10 @@ as each command's "Find the task folder" section says.
 
 All of it is plain text. If TASKS is a Git repository, commit after each ritual with a short
 message naming the ritual; don't push unless the user has said that pushing is routine there.
+A Git repository also gives the reviews a second source: `git log -p -- FOCUS.md` shows every
+slot change with its date. Use it where a command says so, and only to add to what the files
+record, never to contradict it silently. Without a repository, those figures come from the day
+files alone.
 
 ## The day file
 
@@ -55,7 +59,10 @@ after a horizontal rule.
 - `focus_limit` in `SYSTEM.md` caps the number of slots. Finish before starting.
 - A filled slot is a `## Slot N: <task>` heading followed by these fields, one per line:
   `- **Project:**`, `- **Started:** YYYY-MM-DD`, `- **Deadline:** YYYY-MM-DD` (or `—`),
-  `- **Done =**`, and `- **Next action:**`. An empty slot is `## Slot N: [Empty]`.
+  `- **Done =**`, and `- **Next action:**`. Two more are optional and worth having:
+  `- **Why this matters:**` (one sentence on what finishing it makes possible, or what slipping
+  costs) and `- **Blocked by:**` (what or who is in the way; remove the line when it clears).
+  An empty slot is `## Slot N: [Empty]`.
 - **Days in focus** is today minus `Started`, counting the start day as day 1. Weekend days count
   only if `count_weekends` is `yes`. A task queued at a weekend review starts on the Monday.
 - When the next action changes, replace it and keep the old one on the same line after a `↻` with

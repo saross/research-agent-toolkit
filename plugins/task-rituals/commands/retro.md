@@ -66,6 +66,11 @@ which record is missing.
 - **Stand-ups:** stand-up files out of weekdays in the period, and how many have a `## Recap`.
 - **Weekly reviews:** reviews held out of reviews due under `review_cadence`.
 - **Days in focus:** mean and longest for focus tasks finished; the longest now in a slot.
+- **Completion rate:** focus tasks finished, out of all tasks that left focus in the month:
+  `Done` lines, against `Dropped` lines in the day files and `paused` notes in `backlog.md`.
+- **Focus churn:** tasks that left focus unfinished (dropped or paused), by week. If TASKS is a
+  Git repository, check both figures against `git log -p -- FOCUS.md` for the month, and report
+  any slot change the log shows that the day files do not.
 - **Escalation reached:** focus tasks, finished or current, that reached each "Escalation" stage.
 - **Commitments:** met out of made, summed from the weekly reviews' scorecards.
 - **Hours:** the total, by project, and the weekday average against `workday_target_hours`.

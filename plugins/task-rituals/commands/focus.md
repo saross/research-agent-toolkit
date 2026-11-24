@@ -28,10 +28,11 @@ slot format, the scoping check, and how days in focus are counted.
 
 ## Show (an empty request)
 
-Read `FOCUS.md` and `focus_limit` from `SYSTEM.md`. Give the count of filled slots, then each
-slot: the task, its project, its days in focus, its deadline and how far off it is, and its next
-action. Add no commentary unless something is plainly wrong: every slot empty, a deadline passed,
-a filled slot missing a field, or more slots than `focus_limit`.
+Read `FOCUS.md` and `focus_limit` from `SYSTEM.md`. Give the count of filled slots, then each slot:
+the task, its project, its days in focus, its deadline and how far off it is, its next action, and
+`Why this matters` and `Blocked by` where the slot has them. Add no commentary unless something is
+plainly wrong: every slot empty, a deadline passed, a filled slot missing a field, or more slots
+than `focus_limit`.
 
 ## Add
 
@@ -52,7 +53,10 @@ a filled slot missing a field, or more slots than `focus_limit`.
 2. Gather the fields that "Focus slots" lists, asking for any the request did not give: the
    task, its project tag (lower case with hyphens; offer the nearest tag already used in
    `FOCUS.md`, `backlog.md`, or the time log), the deadline or none, what done means, and the
-   next action.
+   next action. Then ask once, in one line, why it matters: what finishing it makes possible, or
+   what slipping costs. Record the answer as `Why this matters`; if the user has none, leave the
+   field out. If something is already in the way, record it as `Blocked by`, and if it is a wait
+   on a person, add a row to `waiting-for.md` as well.
 3. Run the scoping check before writing anything:
 
    - **Too broad:** a whole project, or weeks of work. Push back:

@@ -113,7 +113,10 @@ a row as "Lists that are never deleted" says.
 
 **Focus state.** For each slot: the task, its project, its days in focus, the deadline and how far
 off it is, and the stance its days reach under "Escalation", noting when the cap for recent
-progress applies. Flag a next action that is missing or has not changed all period.
+progress applies. Flag a next action that is missing or has not changed all period. If TASKS is
+a Git repository, read `git log -p -- FOCUS.md` for the period and list the slot changes it
+shows (tasks added, closed, paused, dropped, and next actions replaced), with dates; say when
+the log shows a change the day files do not record.
 
 **Patterns.** Read across the stand-ups, recaps, completions, and time totals, and report only
 what the files show, with the evidence: for example, "Monday's stand-up committed to the budget
@@ -171,9 +174,11 @@ For each person with a `## Name` entry in `collaborators.md` (the commented exam
 2. Write a short report in the first person, as the user, in the **Tone** set for that person.
    Never use the internal tone or its content: no escalation stances, no talk of avoidance, and
    no strategic question. Respect their **Sensitivities**.
-3. For each of their projects, write three parts. **Progress:** what was done, plainly; if
+3. For each of their projects, write these parts. **Progress:** what was done, plainly; if
    nothing, say so without inventing a reason. **Next:** concrete steps from next week's plan and
-   the slots' next actions. **Needed from you:** from waiting-for rows on that person and the
+   the slots' next actions. **Blockers:** from the `Blocked by` field of slots in that
+   project and from open waiting-for rows, stated plainly and without blame; leave the part out
+   when there are none. **Needed from you:** from waiting-for rows on that person and the
    record, or "Nothing right now".
 4. Save it to `reports/collaborators/<name-lowercase>-YYYY-Www.md`: the name in lower case with
    hyphens for spaces, and the same week as the review.

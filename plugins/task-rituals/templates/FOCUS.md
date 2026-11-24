@@ -18,5 +18,9 @@ tag on a task, not something a slot can hold. An empty slot is written `[Empty]`
 - **Deadline:** 2026-01-16
 - **Done =** the budget spreadsheet and a covering note sent to the steering group
 - **Next action:** fill in the staffing rows from the HR figures
+- **Why this matters:** the steering group cannot approve hiring until it has seen the budget
+- **Blocked by:** HR has not sent the staffing figures
+
+The last two fields are optional.
 
 -->
