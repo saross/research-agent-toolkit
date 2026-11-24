@@ -166,7 +166,8 @@ this section, so keep each line concrete.
 
 ### 8. Finish
 
-Check that today's file holds the whole recap, show it, and commit as the "Files" section says.
+Check that today's file holds the whole recap, show it, and commit, as "Git" in the layout
+reference says.
 
 On a Thursday or Friday, look in `reports/weekly/`. If it holds no review for the current ISO week
 (with a fortnightly `review_cadence`, none for this week or the last), end with one line suggesting

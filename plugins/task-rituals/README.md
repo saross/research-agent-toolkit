@@ -73,9 +73,16 @@ The layout and the conventions the commands follow are in
 | `collaborators.md` | Who gets a weekly report, and how to write for them |
 | `standups/`, `reports/` | Daily stand-ups and recaps, the time log, weekly reviews, retrospectives |
 
-**Keep the folder private.** It will name colleagues and commitments. A private Git repository
-works well and gives you history; so does a private folder on a drive your organisation approves.
-For work, check where your organisation allows such notes to be stored.
+**The folder is a Git repository by default.** `init` creates a local one, and each ritual commits
+when it finishes, so every change to a commitment has a date and can be undone. The reviews read
+that history to check what changed. Nothing is ever pushed, and no remote is created: add a
+**private** remote yourself if you want a backup or a second machine. To run without Git, use
+`/task-rituals:init no git`; you lose the history and the checks, and nothing else.
+
+**Keep the folder private.** It will name colleagues and commitments. For work, check where your
+organisation allows such notes to be stored. Don't put the repository inside a folder that a sync
+client manages (Google Drive, OneDrive, Dropbox): sync clients and Git repositories corrupt each
+other.
 
 ## Tone
 
@@ -93,4 +100,4 @@ collaborators never use the internal tone; each person's entry in `collaborators
 
 ## Requirements
 
-Claude Code with plugin support, and Python 3.10 or later for the session-start status.
+Claude Code with plugin support, Git, and Python 3.10 or later for the session-start status.

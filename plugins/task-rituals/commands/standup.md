@@ -163,4 +163,4 @@ Monday. Is it still real, and if so, what goes today?"
    focus goes through the add flow of `/task-rituals:focus`, scoping check included.
 6. A follow-up to someone on the waiting-for list is a draft ("Messages to other people"). Update
    the row's "Last followed up" only when the user says it has gone.
-7. If TASKS is a Git repository, commit as "Files" says.
+7. Commit, as "Git" in the layout reference says.

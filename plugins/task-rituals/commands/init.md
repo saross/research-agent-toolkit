@@ -1,11 +1,14 @@
 ---
 description: Create the task folder from the plugin's empty templates, without overwriting anything
+argument-hint: "[no git]"
 ---
 
 # Set up the task folder
 
 Creates the files the other commands read. Safe to run again: it never overwrites a file that
 exists.
+
+The user's request: $ARGUMENTS
 
 ## Find the task folder
 
@@ -33,9 +36,14 @@ folder is `~/task-system`. Below, **TASKS** means this folder.
    `YYYY-MM-DD` on the "Last updated" line with today's date.
 4. Create `reports/time-log.csv` if it is missing, holding only the header line
    `date,project,hours,description,notes`.
-5. If TASKS is not inside a Git repository, say so, and suggest `git init` there with a **private**
-   remote: the files will name people and commitments. Don't create a repository or a remote
-   yourself.
+5. Set up Git, as "Git" in the layout reference sets out. If TASKS is already inside a Git
+   repository, use it. Otherwise tell the user a local repository will be created, run `git init`
+   in TASKS, and make a first commit of the new files with the message `Set up the task folder`.
+   If the request says "no git", or the user declines, skip this and set `use_git` to `no` in
+   `SYSTEM.md`. Never create a remote and never push: say that a **private** remote is the user's
+   to add, because the files will name people and commitments. If TASKS sits inside a folder that
+   a sync client manages (such as Google Drive, OneDrive, or Dropbox), warn that sync clients and
+   Git repositories corrupt each other, and suggest a folder outside it.
 6. Read `${CLAUDE_PLUGIN_ROOT}/reference/layout.md` and give the user a short orientation: what
    each file is for, and the order to start in. That order is: fill one focus slot with
    `/task-rituals:focus`, add the people who should get reports to `collaborators.md`, then run

@@ -77,7 +77,7 @@ If TASKS has no `FOCUS.md`, stop and ask the user to run `/task-rituals:init`. R
    Option (b) is a real choice: with fewer tasks in hand, each tends to finish sooner. If every
    slot is now empty, leave out (b) and ask what matters most now.
 
-8. If TASKS is a Git repository, commit as "Files" says.
+8. Commit, as "Git" in the layout reference says.
 
 ## An inbox item
 

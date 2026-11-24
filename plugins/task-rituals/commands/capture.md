@@ -31,4 +31,5 @@ If TASKS has no `inbox.md`, stop and ask the user to run `/task-rituals:init`.
    in focus goes on that slot; everything else is an inbox row.
 3. For an inbox row, append `- [ ] YYYY-MM-DD HH:MM | <text>` to `inbox.md`, in the user's words,
    with enough context to make sense in a month. Add a project tag if it is clear; don't guess one.
-4. Confirm in one line where it went, and give the inbox count. Don't start work on the item.
+4. Commit, as "Git" in the layout reference says.
+5. Confirm in one line where it went, and give the inbox count. Don't start work on the item.

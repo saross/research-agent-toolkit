@@ -68,8 +68,8 @@ which record is missing.
 - **Days in focus:** mean and longest for focus tasks finished; the longest now in a slot.
 - **Completion rate:** focus tasks finished, out of all tasks that left focus in the month:
   `Done` lines, against `Dropped` lines in the day files and `paused` notes in `backlog.md`.
-- **Focus churn:** tasks that left focus unfinished (dropped or paused), by week. If TASKS is a
-  Git repository, check both figures against `git log -p -- FOCUS.md` for the month, and report
+- **Focus churn:** tasks that left focus unfinished (dropped or paused), by week. With `use_git` on,
+  check both figures against `git log -p -- FOCUS.md` for the month, and report
   any slot change the log shows that the day files do not.
 - **Escalation reached:** focus tasks, finished or current, that reached each "Escalation" stage.
 - **Commitments:** met out of made, summed from the weekly reviews' scorecards.
@@ -135,7 +135,7 @@ lighter question, such as what would break it. Wait for the answer, and record i
 2. Save it to `reports/retros/YYYY-MM.md` for the month covered, asking before replacing a file.
 3. Set `Last retro` in `SYSTEM.md` to `YYYY-MM-DD (covering YYYY-MM)`: today's date and the month
    covered.
-4. Show the retro, then commit, as the paragraph under "Files" in the layout reference says.
+4. Show the retro, then commit, as "Git" in the layout reference says.
 
 ## Rules
 

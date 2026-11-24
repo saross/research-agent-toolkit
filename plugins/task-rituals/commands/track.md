@@ -46,6 +46,7 @@ If TASKS has no `reports/time-log.csv`, stop and ask the user to run `/task-ritu
    Handle the answer as a capture: nothing for "none"; a wait on someone else goes to
    `waiting-for.md`; a task for a slot already in focus goes on that slot in `FOCUS.md`; anything
    else becomes an inbox row tagged `[track-followup]`.
+8. Commit, as "Git" in the layout reference says.
 
 ## Summary
 

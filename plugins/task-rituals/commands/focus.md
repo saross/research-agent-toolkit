@@ -130,4 +130,4 @@ through tasks instead of finishing them?
 
 ## Finish
 
-If TASKS is a Git repository, commit as "Files" in the layout reference says.
+Commit, as "Git" in the layout reference says.

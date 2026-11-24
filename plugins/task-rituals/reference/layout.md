@@ -20,12 +20,26 @@ as each command's "Find the task folder" section says.
 | `reports/collaborators/<name>-YYYY-Www.md` | Draft reports for collaborators |
 | `reports/retros/YYYY-MM.md` | Monthly retrospectives |
 
-All of it is plain text. If TASKS is a Git repository, commit after each ritual with a short
-message naming the ritual; don't push unless the user has said that pushing is routine there.
-A Git repository also gives the reviews a second source: `git log -p -- FOCUS.md` shows every
-slot change with its date. Use it where a command says so, and only to add to what the files
-record, never to contradict it silently. Without a repository, those figures come from the day
-files alone.
+All of it is plain text.
+
+## Git
+
+TASKS is a Git repository by default: `init` creates a local one, and `use_git` in `SYSTEM.md`
+records the choice. When `use_git` is `yes`:
+
+- **Commit when a ritual finishes**, with a short message naming it, such as `Stand-up 2026-01-12`
+  or `focus: add Draft the risk register`. Commit only files under TASKS.
+- **Never push, and never create a remote.** The user sets up a private remote if they want one,
+  and pushes themselves unless they have said that pushing is routine there.
+- **History is a second source for the reviews.** `git log -p -- FOCUS.md` shows every slot
+  change with its date. Use it where a command says so.
+
+**The files are the record; Git checks and preserves it.** Every fact a ritual needs is written
+into the files, as the closure lines are, so nothing is true only because of a log entry. Where
+the log shows a change the files do not record, report the difference; never resolve it silently.
+
+When `use_git` is `no`, skip the commits and the history checks, and say once per review that
+slot-change history is not available. Everything else works the same.
 
 ## The day file
 

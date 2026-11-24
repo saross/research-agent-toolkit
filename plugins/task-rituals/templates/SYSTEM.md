@@ -19,6 +19,7 @@ record each change in the log below.
 | retro_cadence | monthly | monthly | How often to review the system itself |
 | workday_target_hours | — | — | Optional. Tracked hours a day you aim for, as an average |
 | count_weekends | no | no | Whether Saturday and Sunday count as days in focus |
+| use_git | yes | yes | Whether the task folder is a Git repository that the rituals commit to. Set by `init` |
 
 ## Conventions
 

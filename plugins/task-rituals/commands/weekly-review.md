@@ -113,10 +113,10 @@ a row as "Lists that are never deleted" says.
 
 **Focus state.** For each slot: the task, its project, its days in focus, the deadline and how far
 off it is, and the stance its days reach under "Escalation", noting when the cap for recent
-progress applies. Flag a next action that is missing or has not changed all period. If TASKS is
-a Git repository, read `git log -p -- FOCUS.md` for the period and list the slot changes it
-shows (tasks added, closed, paused, dropped, and next actions replaced), with dates; say when
-the log shows a change the day files do not record.
+progress applies. Flag a next action that is missing or has not changed all period. With `use_git`
+on, read `git log -p -- FOCUS.md` for the period and list the slot changes it shows (tasks added,
+closed, paused, dropped, and next actions replaced), with dates; say when the log shows a change
+the day files do not record.
 
 **Patterns.** Read across the stand-ups, recaps, completions, and time totals, and report only
 what the files show, with the evidence: for example, "Monday's stand-up committed to the budget
@@ -193,7 +193,7 @@ the user reads and sends each one themselves. Never send, post, or share one.
 2. Read `Last retro` in `SYSTEM.md` and the newest file in `reports/retros/`. If a whole period of
    `retro_cadence` has ended since the last retro covered, or there has been no retro, say a retro
    is due and suggest `/task-rituals:retro`.
-3. Commit, as the paragraph under "Files" in the layout reference says.
+3. Commit, as "Git" in the layout reference says.
 
 ## Rules
 
