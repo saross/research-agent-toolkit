@@ -42,6 +42,12 @@
       "source": "./plugins/heritage-taxonomy",
       "description": "Classify dual-nature entities in historical text as building, organisation, or both, for faceted taxonomies.",
       "category": "research"
+    },
+    {
+      "name": "task-rituals",
+      "source": "./plugins/task-rituals",
+      "description": "A small personal task system run by daily and weekly rituals: focus slots, inbox, stand-up, recap, weekly review with reports for collaborators.",
+      "category": "productivity"
     }
   ],
   "renames": {

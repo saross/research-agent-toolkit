@@ -1,0 +1,31 @@
+# System configuration
+
+Last updated: YYYY-MM-DD
+Last retro: none yet
+
+The rituals read these values. Change them when the evidence says to, usually at a retro, and
+record each change in the log below.
+
+## Parameters
+
+| Parameter | Current | Default | Notes |
+| --- | --- | --- | --- |
+| focus_limit | 2 | 2 | Most tasks in focus at once. Add a `## Slot N` heading to `FOCUS.md` if you raise it |
+| escalation_question_day | 3 | 3 | Days in focus before the stand-up starts asking questions |
+| escalation_confront_day | 7 | 7 | Days in focus before the stand-up confronts |
+| escalation_abandon_day | 14 | 14 | Days in focus, with no progress, before the stand-up asks whether to drop the task |
+| standup_tone | direct | direct | One of: gentle, direct, confrontational |
+| review_cadence | weekly | weekly | One of: weekly, fortnightly |
+| retro_cadence | monthly | monthly | How often to review the system itself |
+| workday_target_hours | — | — | Optional. Tracked hours a day you aim for, as an average |
+| count_weekends | no | no | Whether Saturday and Sunday count as days in focus |
+
+## Conventions
+
+Add your own here as you make them: a rule you and the assistant have agreed, with its date and
+the reason.
+
+## Change log
+
+| Date | Parameter | From | To | Why |
+| --- | --- | --- | --- | --- |
