@@ -59,7 +59,7 @@ FILLED = """# Current focus
 def test_template_focus_has_only_empty_slots() -> None:
     """The commented example in the template is not read as a filled slot."""
     slots = status.parse_slots((PLUGIN / "templates" / "FOCUS.md").read_text())
-    assert [slot["name"] for slot in slots] == ["[Empty]", "[Empty]"]
+    assert [slot["name"] for slot in slots] == ["[Empty]", "[Empty]", "[Empty]"]
 
 
 def test_slots_read_their_own_fields_only() -> None:

@@ -9,6 +9,8 @@ tag on a task, not something a slot can hold. An empty slot is written `[Empty]`
 
 ## Slot 2: [Empty]
 
+## Slot 3: [Empty]
+
 <!-- A filled slot looks like this. Keep the field names; the session-start status reads them.
 
 ## Slot 1: Send the draft budget to the steering group

@@ -10,7 +10,7 @@ record each change in the log below.
 
 | Parameter | Current | Default | Notes |
 | --- | --- | --- | --- |
-| focus_limit | 2 | 2 | Most tasks in focus at once. Add a `## Slot N` heading to `FOCUS.md` if you raise it |
+| focus_limit | 3 | 3 | Most tasks in focus at once. Add or remove a `## Slot N` heading in `FOCUS.md` if you change it |
 | escalation_question_day | 3 | 3 | Days in focus before the stand-up starts asking questions |
 | escalation_confront_day | 7 | 7 | Days in focus before the stand-up confronts |
 | escalation_abandon_day | 14 | 14 | Days in focus, with no progress, before the stand-up asks whether to drop the task |

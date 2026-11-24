@@ -39,9 +39,10 @@ than `focus_limit`.
 1. Count the filled slots: the slot headings that are not `[Empty]`. At `focus_limit`, refuse:
 
    ```text
-   Focus is full (2 of 2):
+   Focus is full (3 of 3):
      Slot 1: Send the draft budget to the steering group
      Slot 2: Draft the risk register
+     Slot 3: Agree the reporting calendar
 
    To add "Book the venue for the launch", remove or swap one of these first:
    /task-rituals:focus remove <task>, or /task-rituals:focus swap <task> -> <new task>

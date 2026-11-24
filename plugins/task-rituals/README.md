@@ -1,17 +1,19 @@
 # Task rituals
 
-A small personal task system for people who work with Claude Code every day. It is a folder of
-plain Markdown files and nine commands that read and write them. The files hold the state; the
-rituals keep it honest.
+Have you always wanted your own personal assistant to help you manage your time?
 
-It was built by one person through months of daily use, then stripped of everything particular to
-him. Change it to fit you: the parameters are in a file you own, and a monthly retrospective
-exists to tune them.
+This is a small personal task system for people who work with Claude Code every day. It consists
+of a folder of plain Markdown files and nine commands to read and write them. The files hold the
+state; the rituals keep it honest.
+
+It was built by and for one user through months of daily use, then stripped of everything
+particular to him. Change it to fit your needs: you control the parameters, which can be tuned
+during a periodic 'retrospective'.
 
 ## The idea
 
-- **A few focus slots, not a long list.** Two by default. A slot holds one task with a definite
-  finish, sized from an hour to about a week. Finish before starting.
+- **A few focus slots, not a long list.** Three by default. A slot holds one task with a definite
+  finish, sized from an hour to about a week. Finish before starting a new one.
 - **Everything else has a place.** An inbox for captures awaiting a decision, a backlog for scoped
   work, and a waiting-for list for things blocked on other people.
 - **A daily stand-up that reads the record.** It shows how long each task has been in focus and
@@ -20,6 +22,21 @@ exists to tune them.
   chases the waiting-for list, plans the next week, and drafts a short report for each
   collaborator you have listed, such as a supervisor or a co-author.
 - **A monthly retrospective on the system itself.**
+
+## Where it comes from
+
+The system borrows from three places and adds one idea of its own.
+
+- **Getting Things Done** (David Allen): the inbox that is emptied by deciding, the waiting-for
+  list, and the weekly review.
+- **Kanban's limit on work in progress:** the focus slots. A hard cap on what is in hand, so that
+  starting something new means finishing or dropping something first.
+- **The stand-up and the retrospective** of agile teams, run by one person with an assistant in
+  place of the team.
+- **Its own idea: accountability that escalates.** The original design set out five principles:
+  sequential focus wins; parallel sprawl fails; external accountability works; confrontation
+  beats nagging (state the gap plainly, connect it to what matters, ask what is really
+  happening); and completion counts, not activity.
 
 ## Commands
 
