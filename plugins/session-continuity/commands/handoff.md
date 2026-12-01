@@ -77,9 +77,14 @@ why, and carry on.
    count, version, or commit hash, read it again at its source. Leave earlier entries as they
    are.
 
-3. **Propose working notes.** List the findings from this session that are worth finding again,
-   one line each, and ask the user which to keep. Write the kept ones into NOTES as numbered
-   observations, as `/session-continuity:observe` does. None is a normal answer.
+3. **Propose working notes.** First, if the latest continuity entry holds candidates from an
+   earlier session under "Candidate notes", list those again. Then list the findings from this
+   session that are worth finding again, one line each, and ask the user which to keep. Write
+   the kept ones into NOTES as numbered observations, as `/session-continuity:observe` does, and
+   drop the ones the user declines. None is a normal answer. **No answer is not a no:** a
+   candidate the user has not ruled on is held over, as a "Candidate notes" line in this
+   session's continuity entry, and is raised again at the next handoff. Nothing goes into NOTES
+   without a yes, and nothing is dropped without a no.
 
 4. **Ask how to work.** Ask the user short questions about how the two of you should work,
    above all whether something that went well in this session should become the rule. One line

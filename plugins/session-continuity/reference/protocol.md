@@ -52,6 +52,9 @@ Rules:
 - **Leave earlier entries alone,** apart from marking items done. The log is a history.
 - **Carry forward what the files do not hold:** a promise made for another machine, a risk noticed
   in passing, a half-checked idea. If the next session would not find it elsewhere, it goes here.
+- **Hold over undecided candidates.** A finding proposed for the working notes that the user has
+  neither kept nor declined goes on a "Candidate notes" line, one candidate to a line, and is
+  raised again when the next session closes. A missing reply is not a rejection.
 
 ## Working notes
 
