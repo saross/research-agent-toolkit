@@ -1,0 +1,32 @@
+{
+  "name": "session-continuity",
+  "displayName": "Session continuity",
+  "version": "0.1.0",
+  "description": "Carries working state from one session to the next: a session-close ritual that updates a continuity log, records observations, commits, and ends with a resume prompt; a command for numbered working notes; and a session-start status that says where the last session stopped. Plain Markdown files in your project.",
+  "author": { "name": "Shawn Ross", "url": "https://github.com/saross" },
+  "repository": "https://github.com/saross/research-agent-toolkit",
+  "license": "Apache-2.0",
+  "keywords": ["handoff", "continuity", "session", "working-notes", "resume", "scratchpad"],
+  "userConfig": {
+    "continuity_file": {
+      "type": "string",
+      "title": "Continuity log",
+      "description": "Optional. Path of the continuity log, relative to each project. Leave empty to use wiki/continuity.md."
+    },
+    "working_notes_file": {
+      "type": "string",
+      "title": "Working notes",
+      "description": "Optional. Path of the numbered working notes, relative to each project. Leave empty to use wiki/working-notes.md."
+    },
+    "scratchpad_path": {
+      "type": "string",
+      "title": "Scratchpad",
+      "description": "Optional. Full path to your scratchpad, a short file of rules and preferences that applies across projects. Leave empty to use ~/notes/scratchpad.md."
+    },
+    "observations_dir": {
+      "type": "string",
+      "title": "Observations folder",
+      "description": "Optional. Full path to a private folder for observations about how you and the assistant work together. Leave empty to switch these off. Keep it outside any project you share: the files are about you."
+    }
+  }
+}

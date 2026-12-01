@@ -48,6 +48,12 @@
       "source": "./plugins/task-rituals",
       "description": "A small personal task system run by daily and weekly rituals: focus slots, inbox, stand-up, recap, weekly review with reports for collaborators.",
       "category": "productivity"
+    },
+    {
+      "name": "session-continuity",
+      "source": "./plugins/session-continuity",
+      "description": "Carries working state from one session to the next: a session-close ritual with a continuity log and a resume prompt, numbered working notes, and a session-start status.",
+      "category": "productivity"
     }
   ],
   "renames": {

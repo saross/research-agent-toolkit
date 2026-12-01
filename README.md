@@ -22,6 +22,7 @@ rewritten for release so that they run without the author's private set-up. Expe
 | [`plugins/session-reflection`](plugins/session-reflection) | `reflect`: an end-of-session reflection protocol for research projects, with prioritised documents, a rotating prompt pool, a schema for surprising findings, and a register of the agent's own observations of the collaboration |
 | [`plugins/heritage-taxonomy`](plugins/heritage-taxonomy) | `entity-classifier`: classifies mentions of hotels, churches, halls, and other dual-nature entities in historical text as building, organisation, or both, for faceted taxonomies |
 | [`plugins/task-rituals`](plugins/task-rituals) | A small personal task system in plain Markdown files: a few focus slots, an inbox, a backlog, and a waiting-for list, kept honest by a daily stand-up and recap, a weekly review that drafts reports for collaborators, and a monthly retrospective |
+| [`plugins/session-continuity`](plugins/session-continuity) | Carries working state from one session to the next: a session-close ritual that updates a continuity log and ends with a resume prompt, numbered working notes that are never edited, and a session-start status that says where the last session stopped |
 | [`prompts`](prompts) | Six plain prompts that work with any capable model |
 | [`docs/methods`](docs/methods) | How the verification approach works, and the evidence for it |
 | [`guard`](guard) | A pre-push check and an agent hook that keep secrets and private material out of public repositories, and a watcher that reports what reaches them by other routes |
@@ -39,6 +40,7 @@ In Claude Code, add this repository as a plugin marketplace, then install the pl
 /plugin install session-reflection@research-agent-toolkit
 /plugin install heritage-taxonomy@research-agent-toolkit
 /plugin install task-rituals@research-agent-toolkit
+/plugin install session-continuity@research-agent-toolkit
 ```
 
 Plugin commands, skills, and agents are namespaced, so the literature scout runs as

@@ -1,0 +1,287 @@
+"""
+test_session_continuity.py
+==========================
+
+Checks for the ``session-continuity`` plugin: the session-start status script,
+the plugin's options, and that every command finds its files the same way.
+
+The status script runs at the start of every session, so its parsing is tested
+against the bundled templates and against small hand-written files: the latest
+dated entry in a continuity log, the observation numbers in working notes, the
+wording for a date's age, and the Git line for a real temporary repository.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import re
+import subprocess
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+PLUGIN = Path(__file__).resolve().parents[2] / "plugins" / "session-continuity"
+COMMANDS = sorted((PLUGIN / "commands").glob("*.md"))
+OPTIONS = {"continuity_file", "working_notes_file", "scratchpad_path", "observations_dir"}
+
+
+def _load_status():
+    """Import the status script as a module, from its path inside the plugin."""
+    spec = importlib.util.spec_from_file_location(
+        "session_status", PLUGIN / "scripts" / "session_status.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+status = _load_status()
+
+LOG = """# Continuity log
+
+## 2026-01-12 (Mon): budget draft sent; staffing rows still open
+
+- **Done:** the draft went out.
+
+```markdown
+## 2030-01-01 an example inside a code block, not an entry
+```
+
+### 2026-01-09 (Fri): first pass
+
+- **Next:** ask finance.
+
+## Not a dated heading
+"""
+
+NOTES = """# Working notes
+
+## Obs 1 (2026-01-08): first
+
+## Obs 2 (2026-01-09): second
+
+### Observation 7 (2026-01-12): numbered out of step
+
+```markdown
+## Obs 99 an example inside a code block
+```
+"""
+
+
+def _git(folder: Path, *args: str) -> None:
+    """Run a Git command in a test repository, with a fixed identity."""
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(folder),
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            *args,
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
+def test_latest_entry_is_the_newest_date_outside_code_blocks() -> None:
+    """The newest dated heading wins; headings inside fenced examples are ignored."""
+    when, heading = status.latest_entry(LOG)
+    assert when == date(2026, 1, 12)
+    assert heading == "2026-01-12 (Mon): budget draft sent; staffing rows still open"
+
+
+def test_latest_entry_does_not_depend_on_order() -> None:
+    """A log that grows downwards gives the same answer as one that grows upwards."""
+    reordered = "## 2026-01-09: older\n\n## 2026-01-12: newer\n"
+    assert status.latest_entry(reordered)[0] == date(2026, 1, 12)
+
+
+@pytest.mark.parametrize("text", ["", "# Continuity log\n\nNo entries.\n", "## 2026-13-45 bad\n"])
+def test_latest_entry_none_when_no_valid_date(text: str) -> None:
+    """No dated heading, or an impossible date, gives no entry."""
+    assert status.latest_entry(text) is None
+
+
+def test_observation_numbers() -> None:
+    """Both spellings count, at any heading level; fenced examples do not."""
+    assert status.observation_numbers(NOTES) == [1, 2, 7]
+
+
+@pytest.mark.parametrize(
+    ("when", "expected"),
+    [
+        (date(2026, 1, 12), "today"),
+        (date(2026, 1, 11), "yesterday"),
+        (date(2026, 1, 5), "7 days ago"),
+        (date(2026, 1, 20), "today"),
+    ],
+)
+def test_age(when: date, expected: str) -> None:
+    """A date's age is worded plainly; a date in the future reads as today."""
+    assert status.age(when, date(2026, 1, 12)) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("", "wiki/continuity.md"),
+        ("   ", "wiki/continuity.md"),
+        ("${user_config.continuity_file}", "wiki/continuity.md"),
+        ("docs/log.md", "docs/log.md"),
+    ],
+)
+def test_option_falls_back(value: str, expected: str) -> None:
+    """An empty option, or an unfilled placeholder, gives the default."""
+    env = {"CLAUDE_PLUGIN_OPTION_CONTINUITY_FILE": value}
+    assert status.option("CONTINUITY_FILE", env) == expected
+
+
+def test_no_continuity_log_prints_nothing(tmp_path: Path) -> None:
+    """A project that has not been set up sees no status at all."""
+    assert status.status(tmp_path, date(2026, 1, 12), environ={}, fetch=False) == ""
+
+
+def test_status_text_without_git(tmp_path: Path) -> None:
+    """The status names the latest entry, counts the notes, and points at the scratchpad."""
+    (tmp_path / "wiki").mkdir()
+    (tmp_path / "wiki" / "continuity.md").write_text(LOG)
+    (tmp_path / "wiki" / "working-notes.md").write_text(NOTES)
+    scratchpad = tmp_path / "scratchpad.md"
+    scratchpad.write_text("# Scratchpad\n")
+    env = {"CLAUDE_PLUGIN_OPTION_SCRATCHPAD_PATH": str(scratchpad)}
+
+    text = status.status(tmp_path, date(2026, 1, 13), environ=env, fetch=False)
+
+    assert f"Project: {tmp_path.name} | not a Git repository" in text
+    assert "latest entry yesterday: 2026-01-12 (Mon): budget draft sent" in text
+    assert "Working notes: wiki/working-notes.md | 3 observations, highest number 7" in text
+    assert f"Scratchpad: {scratchpad}" in text
+    assert text.endswith("read the latest continuity entry and the scratchpad.")
+
+
+def test_status_text_from_the_templates(tmp_path: Path) -> None:
+    """The empty templates give a status that says nothing has been written yet."""
+    (tmp_path / "wiki").mkdir()
+    for name in ("continuity.md", "working-notes.md"):
+        (tmp_path / "wiki" / name).write_text((PLUGIN / "templates" / name).read_text())
+    env = {"CLAUDE_PLUGIN_OPTION_SCRATCHPAD_PATH": str(tmp_path / "absent.md")}
+
+    text = status.status(tmp_path, date(2026, 1, 13), environ=env, fetch=False)
+
+    assert "Continuity log: wiki/continuity.md | no dated entry yet" in text
+    assert "Working notes: wiki/working-notes.md | no observations yet" in text
+    assert "Scratchpad:" not in text
+    assert text.endswith("read the latest continuity entry.")
+
+
+def test_git_state_of_a_repository_without_a_remote(tmp_path: Path) -> None:
+    """A fresh repository reports its branch and its uncommitted paths, and no remote."""
+    _git(tmp_path, "init", "--quiet", "--initial-branch=main")
+    (tmp_path / "a.txt").write_text("one\n")
+    assert (
+        status.git_state(tmp_path, fetch=False) == "branch main | 1 uncommitted | no remote branch"
+    )
+
+    _git(tmp_path, "add", "a.txt")
+    _git(tmp_path, "commit", "--quiet", "-m", "first")
+    assert status.git_state(tmp_path, fetch=False) == "branch main | clean | no remote branch"
+
+
+def test_git_state_against_a_remote(tmp_path: Path) -> None:
+    """Ahead and behind are counted against the tracked branch after a fetch."""
+    remote = tmp_path / "remote.git"
+    work = tmp_path / "work"
+    other = tmp_path / "other"
+    subprocess.run(
+        ["git", "init", "--quiet", "--bare", "--initial-branch=main", str(remote)], check=True
+    )
+    subprocess.run(
+        ["git", "clone", "--quiet", str(remote), str(work)], check=True, capture_output=True
+    )
+    (work / "a.txt").write_text("one\n")
+    _git(work, "add", "a.txt")
+    _git(work, "commit", "--quiet", "-m", "first")
+    _git(work, "push", "--quiet", "-u", "origin", "HEAD:main")
+    assert status.git_state(work) == "branch main | clean | level with origin/main"
+
+    # A second clone pushes a commit, so the first is now one behind.
+    subprocess.run(
+        ["git", "clone", "--quiet", str(remote), str(other)], check=True, capture_output=True
+    )
+    (other / "b.txt").write_text("two\n")
+    _git(other, "add", "b.txt")
+    _git(other, "commit", "--quiet", "-m", "second")
+    _git(other, "push", "--quiet", "origin", "HEAD:main")
+    assert status.git_state(work) == "branch main | clean | 1 behind origin/main"
+
+    # Without a fetch the count is stale, and the line says so.
+    (work / "c.txt").write_text("three\n")
+    _git(work, "add", "c.txt")
+    _git(work, "commit", "--quiet", "-m", "third")
+    assert status.git_state(work, fetch=False) == (
+        "branch main | clean | 1 behind and 1 ahead of origin/main (remote not checked just now)"
+    )
+
+
+def test_git_state_is_empty_outside_a_repository(tmp_path: Path) -> None:
+    """A plain folder has no Git line."""
+    assert status.git_state(tmp_path, fetch=False) == ""
+
+
+def test_main_never_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The hook exits 0 even when its inputs are unusable."""
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path / "does-not-exist"))
+    assert status.main() == 0
+
+
+def test_manifest_declares_the_options() -> None:
+    """The plugin has exactly the options the commands and the hook read."""
+    manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())
+    assert set(manifest["userConfig"]) == OPTIONS
+
+
+def test_script_defaults_match_the_manifest_and_the_commands() -> None:
+    """The defaults in the script are the ones the manifest and the commands state."""
+    manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())
+    handoff = (PLUGIN / "commands" / "handoff.md").read_text()
+    for name, default in status.DEFAULTS.items():
+        assert default in manifest["userConfig"][name.lower()]["description"]
+        assert f"`{default}`" in handoff
+
+
+@pytest.mark.parametrize("command", COMMANDS, ids=lambda p: p.name)
+def test_every_command_finds_the_files_the_same_way(command: Path) -> None:
+    """Each command carries the shared section, word for word, and a description."""
+    section = re.search(
+        r"## Find the files\n.*?mean these four\.",
+        (PLUGIN / "commands" / "handoff.md").read_text(),
+        re.DOTALL,
+    )
+    assert section, "handoff.md lost its own section"
+    text = command.read_text()
+    assert section.group(0) in text
+    assert re.search(r"^description: \S", text, re.MULTILINE)
+
+
+def test_templates_cover_the_files_init_creates() -> None:
+    """Every template the init command names exists, and no template goes unnamed."""
+    init = (PLUGIN / "commands" / "init.md").read_text()
+    named = set(re.findall(r"`([a-z-]+\.md)`", init))
+    present = {p.name for p in (PLUGIN / "templates").glob("*.md")}
+    assert present and present <= named
+    assert {"continuity.md", "working-notes.md", "scratchpad.md"} <= present
+
+
+def test_hook_runs_the_script_that_exists() -> None:
+    """The session-start hook names the status script by its real path."""
+    hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())
+    command = hooks["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+    relative = re.search(r"\$\{CLAUDE_PLUGIN_ROOT\}/([\w/.-]+)", command).group(1)
+    assert (PLUGIN / relative).is_file()
