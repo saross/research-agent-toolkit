@@ -100,7 +100,8 @@ why, and carry on.
    - in `assistant-observations.md`, write one to four things you noticed about how the user
      works or decides, and your own mistakes in this session with what you would do differently.
 
-   Show the user everything you wrote, in full. Written is not the same as seen.
+   The folder serves every project, so begin each entry with the date and the name of this
+   project. Show the user everything you wrote, in full. Written is not the same as seen.
 
 6. **Commit and push.** If the project is a Git repository, commit everything this session
    changed, in one commit for each kind of change (the work itself, the continuity log, the

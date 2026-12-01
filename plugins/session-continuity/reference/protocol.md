@@ -105,6 +105,13 @@ project that might be shared.
 - **Assistant observations:** one to four things the assistant noticed about how the user works
   or decides, and its own mistakes in the session, with what it would do differently.
 
+One folder holds the observations from every project, so each entry begins with the date and the
+name of the project it came from:
+
+```markdown
+- 2026-01-12, levy-study: "I liked that you put the totals first." Said after the rates table.
+```
+
 Both are shown to the user in full when they are written. The user corrects or deletes freely.
 
 ## Git
