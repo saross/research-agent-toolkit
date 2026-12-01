@@ -83,8 +83,10 @@ why, and carry on.
 
 4. **Ask how to work.** Ask the user short questions about how the two of you should work,
    above all whether something that went well in this session should become the rule. One line
-   each, with your proposal. Each answer becomes a dated entry in SCRATCHPAD. Silence changes
-   nothing, and an unanswered question is not carried over.
+   each, with your proposal. An answer that holds everywhere becomes a dated entry in
+   SCRATCHPAD. An answer that holds for this project only goes in the continuity entry, under
+   "Decided", so that it travels with the project. Silence changes nothing, and an unanswered
+   question is not carried over.
 
 5. **Record observations, only if OBSERVATIONS is set.** In that folder:
    - in `user-observations.md`, quote what the user said in passing about your work, word for
