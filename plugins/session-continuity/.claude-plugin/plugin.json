@@ -1,7 +1,7 @@
 {
   "name": "session-continuity",
   "displayName": "Session continuity",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Carries working state from one session to the next: a session-close ritual that updates a continuity log, records observations, commits, and ends with a resume prompt; a command for numbered working notes; and a session-start status that says where the last session stopped. Plain Markdown files in your project.",
   "author": { "name": "Shawn Ross", "url": "https://github.com/saross" },
   "repository": "https://github.com/saross/research-agent-toolkit",
