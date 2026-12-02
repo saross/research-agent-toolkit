@@ -9,6 +9,11 @@ The status script runs at the start of every session, so its parsing is tested
 against the bundled templates and against small hand-written files: the latest
 dated entry in a continuity log, the observation numbers in working notes, the
 wording for a date's age, and the Git line for a real temporary repository.
+
+The observations register is an instruction to the model, not code, so its
+tests check the text: the option's declaration, the rules the handoff command
+states, the wording that keeps the third-party rule off the user, the escape
+to the full register, the README, and the version.
 """
 
 from __future__ import annotations
@@ -23,8 +28,38 @@ from pathlib import Path
 import pytest
 
 PLUGIN = Path(__file__).resolve().parents[2] / "plugins" / "session-continuity"
+MARKETPLACE = PLUGIN.parents[1] / ".claude-plugin" / "marketplace.json"
 COMMANDS = sorted((PLUGIN / "commands").glob("*.md"))
-OPTIONS = {"continuity_file", "working_notes_file", "scratchpad_path", "observations_dir"}
+OPTIONS = {
+    "continuity_file",
+    "working_notes_file",
+    "scratchpad_path",
+    "observations_dir",
+    "observations_register",
+}
+
+# The professional register's rules, as the handoff command states them. Each phrase is
+# checked with line breaks folded to spaces, so rewrapping the command does not break the test.
+PROFESSIONAL_RULES = (
+    "Write the pattern and the lesson in general terms.",
+    "Do not retell which document, meeting, or decision the incident was.",
+    "Name no third party (anyone other than the user and you); use a role only where one is "
+    "needed.",
+    "Do not assess any third party's competence, temperament, or conduct, named or not.",
+    "No security detail: findings, hostnames, account names, access arrangements, or where "
+    "credentials live.",
+    "No confidential substance: figures, prices, contract or funding terms, client or partner "
+    "status, or unpublished decisions.",
+    "Nothing about the user's state beyond a generic energy level",
+    "No mood, stress, confidence, health, or life outside the work. Working preferences are fine.",
+    "A lesson that cannot be written within these rules stays out of the files. Say it in your "
+    "closing message instead",
+)
+
+
+def _flat(path: Path) -> str:
+    """Return a file's text with every run of whitespace folded to one space."""
+    return " ".join(path.read_text().split())
 
 
 def _load_status():
@@ -285,3 +320,89 @@ def test_hook_runs_the_script_that_exists() -> None:
     command = hooks["hooks"]["SessionStart"][0]["hooks"][0]["command"]
     relative = re.search(r"\$\{CLAUDE_PLUGIN_ROOT\}/([\w/.-]+)", command).group(1)
     assert (PLUGIN / relative).is_file()
+
+
+def test_register_option_offers_two_values_and_defaults_to_professional() -> None:
+    """The register is a choice of professional or full, and professional when not chosen."""
+    manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())
+    spec = manifest["userConfig"]["observations_register"]
+    assert spec["type"] == "string"
+    assert spec["options"] == ["professional", "full"]
+    assert spec["default"] == "professional"
+    assert "professional, the default" in spec["description"]
+
+
+def test_only_handoff_writes_observation_entries() -> None:
+    """The register governs the commands that write entries into the observation files.
+
+    `init` copies the empty templates and writes no entries; `observe` writes to the
+    working notes. A command that starts writing observation entries must carry the
+    register, and this test names it so that it is not missed.
+    """
+    writers = [
+        c.name
+        for c in COMMANDS
+        if c.name != "init.md" and "assistant-observations.md" in c.read_text()
+    ]
+    assert writers == ["handoff.md"]
+
+
+def test_handoff_reads_the_register_and_falls_back_to_professional() -> None:
+    """The handoff names the option, and reads any value but `full` as `professional`."""
+    handoff = _flat(PLUGIN / "commands" / "handoff.md")
+    assert "${user_config.observations_register}" in handoff
+    assert (
+        "The value is `professional` or `full`. Anything else, including an empty line or an "
+        "unfilled placeholder, means `professional`, the default."
+    ) in handoff
+    assert "Write them in REGISTER" in handoff
+
+
+@pytest.mark.parametrize("rule", PROFESSIONAL_RULES)
+def test_handoff_states_each_professional_rule(rule: str) -> None:
+    """Each of the six rules is in the handoff command, word for word."""
+    assert rule in _flat(PLUGIN / "commands" / "handoff.md")
+
+
+def test_third_party_rule_leaves_the_users_own_habits_in() -> None:
+    """The naming and assessment rule covers other people, not the user.
+
+    The wording it was adapted from ("No named people", "anyone's competence")
+    would also bar the user's own working habits, which the register exists to
+    record. Neither phrase may come back.
+    """
+    handoff = _flat(PLUGIN / "commands" / "handoff.md")
+    assert "This rule is about other people" in handoff
+    assert "it does not stop you describing the user's own working habits and decisions" in handoff
+    assert "No named people" not in handoff
+    assert "anyone's competence" not in handoff
+
+
+def test_handoff_keeps_the_full_register_and_quotes_follow_the_rules() -> None:
+    """`full` keeps the earlier behaviour; quoted remarks follow the professional rules."""
+    handoff = _flat(PLUGIN / "commands" / "handoff.md")
+    assert "**Full.** Write the entries as step 5 describes" in handoff
+    assert "This register is for a folder that only the user reads." in handoff
+    assert "The rules hold for quotes in `user-observations.md` too" in handoff
+
+
+def test_readme_documents_every_option_and_the_register() -> None:
+    """The README's table lists each option, and the register's default and fallback."""
+    readme = _flat(PLUGIN / "README.md")
+    for name in OPTIONS:
+        assert f"| `{name}` |" in readme
+    assert "| `observations_register` | `professional` |" in readme
+    assert "Any value other than `full` is read as `professional`." in readme
+    assert "record its client and partner relationships by name" in readme
+
+
+def test_version_agrees_and_includes_the_register() -> None:
+    """The manifest's version is the one the marketplace gives, if it gives one.
+
+    The register option arrived in 0.2.0, so the version is at least that.
+    """
+    version = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())["version"]
+    assert tuple(int(n) for n in version.split(".")) >= (0, 2, 0)
+    listing = json.loads(MARKETPLACE.read_text())
+    entry = next(p for p in listing["plugins"] if p["name"] == "session-continuity")
+    assert entry.get("version", version) == version
