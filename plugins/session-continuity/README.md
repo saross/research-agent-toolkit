@@ -49,7 +49,7 @@ Then, in a project:
 
 ## Options
 
-All four are optional. Set them at install, or later with `/plugin configure session-continuity`.
+All five are optional. Set them at install, or later with `/plugin configure session-continuity`.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -57,6 +57,10 @@ All four are optional. Set them at install, or later with `/plugin configure ses
 | `working_notes_file` | `wiki/working-notes.md` | Path of the working notes, relative to each project |
 | `scratchpad_path` | `~/notes/scratchpad.md` | Full path of the scratchpad |
 | `observations_dir` | not set (off) | Full path of a private folder for observations about the collaboration |
+| `observations_register` | `professional` | How those observations are written: `professional` or `full` (below) |
+
+From version 0.2.0 the plugin needs Claude Code 2.1.271 or later: earlier versions cannot load a
+plugin whose option offers a fixed list of values.
 
 ## Observations about the collaboration
 
@@ -65,6 +69,24 @@ files there: what you said in passing about the assistant's work, quoted word fo
 the assistant noticed about how you work, with its own mistakes. They are useful for improving
 how the two of you work together, and they are about you. Keep the folder private, and outside
 any project you share or might hand over.
+
+`observations_register` sets how the entries are written:
+
+- `professional`, the default: each lesson in general terms, without retelling the incident; no
+  other person named or judged; no security detail; no confidential figures, prices, terms, or
+  client status; and nothing about you beyond a generic energy level, such as "a low-energy day".
+  Your own working habits and decisions are still recorded. A lesson that cannot be written this
+  way is said in the session's closing message instead.
+- `full`: each incident as it happened, with the people and the context, for a folder only you
+  read.
+
+The default is `professional` because the folder may be committed to a repository that
+colleagues can read, and a study of existing observation files found the lessons harmless and the
+retold incidents sensitive. Any value other than `full` is read as `professional`.
+
+A team may choose to record its client and partner relationships by name (who the contact is,
+what was agreed), in a professional tone. If yours does, say so in the project's own
+instructions, such as its `CLAUDE.md`.
 
 ## What the session-start check does on the network
 
