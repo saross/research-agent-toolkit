@@ -93,7 +93,8 @@ why, and carry on.
    "Decided", so that it travels with the project. Silence changes nothing, and an unanswered
    question is not carried over.
 
-5. **Record observations, only if OBSERVATIONS is set.** In that folder:
+5. **Record observations, only if OBSERVATIONS is set.** Write them in REGISTER, as "The
+   observations register" below sets out. In that folder:
    - in `user-observations.md`, quote what the user said in passing about your work, word for
      word, with the date and one line of context. Re-read the session for the wording. Never
      write one on the user's behalf. None is a normal result;
@@ -114,6 +115,44 @@ why, and carry on.
 7. **Write the resume prompt. Always.** End with a short prompt the user can paste into the next
    session: which files to read first, the state in two or three lines, the next step, and
    anything the files do not capture. Put it last, in a fenced block, after the commit and push.
+
+## The observations register
+
+One more option sets how the observations in step 5 are written. Its value is on the line below.
+
+```text
+${user_config.observations_register}
+```
+
+The value is `professional` or `full`. Anything else, including an empty line or an unfilled
+placeholder, means `professional`, the default. Below, **REGISTER** means this value. The default
+is `professional` because the observations folder may be committed to a repository that
+colleagues can read, and a study of existing observation files found the lessons harmless and the
+retold incidents sensitive.
+
+**Professional.** Every entry, in both files, keeps to these rules:
+
+1. Write the pattern and the lesson in general terms. Do not retell which document, meeting, or
+   decision the incident was.
+2. Name no third party (anyone other than the user and you); use a role only where one is
+   needed. Do not assess any third party's competence, temperament, or conduct, named or not.
+   This rule is about other people: it does not stop you describing the user's own working
+   habits and decisions.
+3. No security detail: findings, hostnames, account names, access arrangements, or where
+   credentials live.
+4. No confidential substance: figures, prices, contract or funding terms, client or partner
+   status, or unpublished decisions.
+5. Nothing about the user's state beyond a generic energy level, such as "a low-energy day" or "a
+   high-energy day", with no reason given. No mood, stress, confidence, health, or life outside
+   the work. Working preferences are fine.
+6. A lesson that cannot be written within these rules stays out of the files. Say it in your
+   closing message instead, and you may ask the user whether to record it somewhere private.
+
+The rules hold for quotes in `user-observations.md` too: shorten a quote with an ellipsis to
+leave out what breaks them, or leave the quote out.
+
+**Full.** Write the entries as step 5 describes, with the incident, the people, and the context
+as they were. This register is for a folder that only the user reads.
 
 ## What this does not do
 

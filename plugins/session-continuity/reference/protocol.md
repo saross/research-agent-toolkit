@@ -114,6 +114,12 @@ name of the project it came from:
 
 Both are shown to the user in full when they are written. The user corrects or deletes freely.
 
+The `observations_register` option sets how both are written. In `professional`, the default,
+each lesson is given in general terms, and other people, security detail, confidential figures
+and terms, and anything about the user beyond a generic energy level are left out. In `full`,
+each incident is written as it happened, for a folder only the user reads. The rules are listed
+in the `handoff` command, under "The observations register".
+
 ## Git
 
 When the project is a Git repository, each command commits what it changed, naming the paths it
