@@ -71,6 +71,13 @@ how the two of you work together, and they are about you. A private folder, outs
 you share or might hand over, is the safest place. If colleagues can read the folder, leave
 `observations_register` at `professional`.
 
+**One folder or several.** `observations_dir` is one folder for every project on that machine or
+account, and each entry names its project. That suits an account where everything is written in
+the professional register, such as a work account. If one machine holds both private projects and
+projects that colleagues can read, either keep the folder private and outside all of them, or
+leave the register at `professional`. The plugin does not yet support a separate folder or
+register per project.
+
 `observations_register` sets how the entries are written:
 
 - `professional`, the default: each lesson in general terms, without retelling the incident; no
