@@ -26,7 +26,7 @@
     "observations_dir": {
       "type": "string",
       "title": "Observations folder",
-      "description": "Optional. Full path to a private folder for observations about how you and the assistant work together. Leave empty to switch these off. Keep it outside any project you share: the files are about you."
+      "description": "Optional. Full path to a private folder for observations about how you and the assistant work together. Leave empty to switch these off. The files are about you: a folder outside any project you share is safest, and if others can read it, keep the professional register."
     },
     "observations_register": {
       "type": "string",

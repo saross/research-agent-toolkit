@@ -55,8 +55,9 @@ project is the folder this session was started in. Below, **CONTINUITY**, **NOTE
    `assistant-observations.md`. Create the folders they need. Copy the template as it is; do not
    fill it in.
 3. **Check the observations folder,** if OBSERVATIONS is set. If it is inside this project, warn
-   the user that those files are about them and would travel with the project, and suggest a
-   folder outside it. Create nothing there until they answer.
+   the user that those files are about them and would travel with the project. Offer two choices:
+   a folder outside it, or keeping them here in the professional register (the default for
+   `observations_register`). Create nothing there until they answer.
 4. **Commit,** unless the request says `no git` or the project is not a Git repository: commit
    the new project files by path, as "Git" in `${CLAUDE_PLUGIN_ROOT}/reference/protocol.md` says.
    Do not turn a folder into a repository without being asked.

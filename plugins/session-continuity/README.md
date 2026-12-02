@@ -67,8 +67,9 @@ plugin whose option offers a fixed list of values.
 Off unless you set `observations_dir`. When it is set, the session-close ritual also writes two
 files there: what you said in passing about the assistant's work, quoted word for word; and what
 the assistant noticed about how you work, with its own mistakes. They are useful for improving
-how the two of you work together, and they are about you. Keep the folder private, and outside
-any project you share or might hand over.
+how the two of you work together, and they are about you. A private folder, outside any project
+you share or might hand over, is the safest place. If colleagues can read the folder, leave
+`observations_register` at `professional`.
 
 `observations_register` sets how the entries are written:
 

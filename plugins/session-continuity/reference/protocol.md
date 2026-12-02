@@ -96,8 +96,9 @@ teaches nothing the next time.
 
 ## Observations about the collaboration (optional)
 
-These are about the people, not the project, so they live in a private folder and never in a
-project that might be shared.
+These are about the people, not the project, so a private folder is the safest place for them.
+Where colleagues can read the folder, the professional register (below) is what keeps the
+entries fit to share.
 
 - **User observations:** what the user said, in passing, about the assistant's work. Quote it
   word for word, with the date and one line of context. Criticism counts as much as praise. The
