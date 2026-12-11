@@ -34,6 +34,15 @@ If TASKS has no `FOCUS.md` or `SYSTEM.md`, stop and ask the user to run `/task-r
 
 On a new system some of these are empty or missing: work from what is there.
 
+**Calendar and mail, when the session can read them.** If calendar or mail tools are connected,
+read them before anything is committed: the day's events, with the time they leave for focus
+work, and the next deadlines on the calendar; and the mail since the last stand-up, checking each
+open row in `waiting-for.md` for a reply. For work mail, read the message bodies before
+reporting a date, a meeting, or a reply as missing: a thread's metadata (sender, subject, date)
+can show a gap that the text fills. For HR, health, and personal mail, read the metadata only,
+and tell the user what has arrived for them to read. Without these tools, skip this and say so
+once.
+
 ## 2. Work out where each slot stands
 
 For each filled slot:
@@ -75,6 +84,12 @@ put off?
 
 [Each commitment from the last stand-up, with what the recap appended to that file recorded:
 done, partly, or not done. Without a recap, mark each one "unchecked".]
+
+## Calendar and mail (optional)
+
+[Today's events and the time left for focus work; the next deadlines on the calendar; mail since
+the last stand-up that bears on the day, and any reply to a waiting-for row. HR, health, and
+personal mail: what arrived, from metadata only.]
 
 ## Focus check
 
