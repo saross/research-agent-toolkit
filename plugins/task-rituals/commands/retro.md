@@ -95,6 +95,13 @@ parameters worked around rather than changed, next actions that never changed, t
 asked day after day with no new answer. Use the stand-ups, the weekly reviews' patterns, and the
 change log. Then ask the user directly what felt like a chore this month, and what helped.
 
+**Records nobody reads.** List the files and folders in TASKS that were written to in the month
+and, for each, the ritual that read it back. A record that nothing reads costs time and gives
+none back. Take the ones with no reader, the most often written first and at most three in one
+retro, and ask the user what each is for. Then offer three choices: give it a reader, naming the
+ritual and the step; stop writing it; or keep it as an archive that nobody is expected to read.
+Record the answers in the retro, under Friction.
+
 ## 7. Parameters
 
 For each parameter in the `SYSTEM.md` table, give its current value, a proposal (keep it, or a
