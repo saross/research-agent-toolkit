@@ -30,9 +30,13 @@ The three answer different questions: where did we stop, what did we learn, and 
 | `/session-continuity:observe` | Records one numbered observation in the working notes, after showing you the draft |
 
 A hook prints a few lines at the start of every session in a project that has a continuity log:
-the branch and whether it is behind its remote, the latest continuity entry and its age, the
-number of working notes, and where the scratchpad is. A project without a continuity log sees
-nothing.
+the branch and whether it is behind its remote, the latest continuity entry with its age and its
+line numbers, the number of working notes, and where the scratchpad is. A log kept for months is
+too big to read whole; the line numbers let the assistant read the part that matters. A project
+without a continuity log sees nothing.
+
+If your log keeps one section for the next session, put the words START HERE in its heading, in
+capitals. The hook then names that section first. Mark it `[x]`, or superseded, when it is spent.
 
 ## Install
 
