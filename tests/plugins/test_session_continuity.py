@@ -347,6 +347,19 @@ def test_only_handoff_writes_observation_entries() -> None:
     assert writers == ["handoff.md"]
 
 
+def test_handoff_saves_before_it_asks_and_ends_with_the_prompt() -> None:
+    """The continuity entry is safe before the wait, and the resume prompt comes last."""
+    handoff = (PLUGIN / "commands" / "handoff.md").read_text()
+    steps = re.findall(r"^(\d)\. \*\*(.+?)\*\*", handoff.split("\n## Steps\n")[1], re.MULTILINE)
+    titles = [title for _, title in steps][:7]
+    assert [number for number, _ in steps][:7] == list("1234567")
+    assert titles[1].startswith("Save the continuity entry")
+    assert titles[2].startswith("Ask everything at once, then wait")
+    assert titles[3].startswith("Record the answers")
+    assert titles[4].startswith("Record observations")
+    assert titles[6].startswith("Write the resume prompt")
+
+
 def test_handoff_reads_the_register_and_falls_back_to_professional() -> None:
     """The handoff names the option, and reads any value but `full` as `professional`."""
     handoff = _flat(PLUGIN / "commands" / "handoff.md")

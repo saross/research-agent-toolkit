@@ -54,7 +54,7 @@ written, and follow it.
 Match the ritual to the session.
 
 - **Light** (a quick question, routine tidying, nothing decided): steps 1 and 7 only; step 2 only
-  if there is something to ask, and step 4 only if the state of the work changed.
+  if the state of the work changed, and steps 3 and 4 only if there is something to ask.
 - **Full** (work done, decisions made, things learned): every step.
 - **Checking only** (the session verified something and changed nothing): steps 1 and 7; add a
   continuity entry only if the result changes what happens next.
@@ -62,12 +62,14 @@ Match the ritual to the session.
 If the user asked for `light` or `full`, do that. Otherwise say in one line which you chose and
 why, and carry on.
 
-## Order: ask first, write the resume prompt last
+## Order: save first, then ask, and write the resume prompt last
 
-Everything that needs the user is asked in one message (step 2) and settled before anything is
-written down (steps 3 to 6). The resume prompt (step 7) comes only after that. A resume prompt
-shown alongside open questions goes stale as soon as they are answered, and a patched prompt is
-no use to a user who needs one block to copy.
+A session often closes at the end of a long day, and the user may leave before answering. So the
+continuity entry is written and committed first (step 2), with the open questions in it. Then
+everything that needs the user is asked in one message (step 3), and the answers are recorded
+(steps 4 to 6). The resume prompt (step 7) comes only after that. A resume prompt shown alongside
+open questions goes stale as soon as they are answered, and a patched prompt is no use to a user
+who needs one block to copy.
 
 ## Steps
 
@@ -76,52 +78,58 @@ no use to a user who needs one block to copy.
    another machine or another session; risks or faults noticed in passing and recorded nowhere;
    and state that vanishes with the session (a running process, the reason behind a decision, a
    half-checked idea). Each one is either done now or written where the next session will look:
-   usually the continuity entry in step 4. In a light session this is a ten-second "nothing".
+   usually the continuity entry in step 2. In a light session this is a ten-second "nothing".
 
-2. **Ask everything at once, then wait.** Put all that needs the user in one message, as one
+2. **Save the continuity entry.** Decide first what you will ask in step 3, including anything
+   the previous entry holds over. If OBSERVATIONS is set, draft this session's observations now,
+   as step 5 describes, without saving them: some will suggest a question. Then, in CONTINUITY,
+   mark finished items done in place, and add one entry for this session at the top, under a
+   dated heading, in the layout the protocol gives: done, decided (and by whom), in progress,
+   next, open questions, candidate notes, and open how-to-work questions. The last three hold
+   what you are about to ask, so nothing is lost if no answer comes. The log travels with the
+   project, so word them by the professional rules below, whatever REGISTER is. Before writing
+   any filename, count, version, or commit hash, read it again at its source. Leave earlier
+   entries as they are. If the project is a Git repository, commit the entry by its path and
+   push, as step 6 says.
+
+3. **Ask everything at once, then wait.** Put all that needs the user in one message, as one
    numbered list in three sections, numbered straight through so each item can be answered by
    its number:
 
    - **Questions and decisions:** anything still open from this session, and any decision the
      next steps depend on. One line each, with your recommendation.
-   - **Working notes:** first, any candidates from an earlier session held under "Candidate
-     notes" in the latest continuity entry; then the findings from this session worth finding
-     again. One line each. For each, ask whether the problem behind it can simply be fixed, and
-     say so: "fix now" when the fix is small and reversible, or "backlog" when it is larger. A
-     note records a problem; a fix removes it, and a recorded problem is easily forgotten.
+   - **Working notes:** first, any candidates held over from an earlier session; then the
+     findings from this session worth finding again. One line each. For each, ask whether the
+     problem behind it can simply be fixed, and say so: "fix now" when the fix is small and
+     reversible, or "backlog" when it is larger. A note records a problem; a fix removes it, and
+     a recorded problem is easily forgotten.
    - **How to work:** short questions about how the two of you should work, above all whether
-     something that went well in this session should become the rule. First, any questions
-     held under "Open how-to-work questions" in the latest continuity entry; then this
-     session's. One line each, with your proposal.
+     something that went well in this session should become the rule. First, any held over from
+     an earlier session; then this session's. Each observation you drafted that suggests a rule
+     gets its own question. One line each, with the rule you propose.
 
    Close the message with the form of a short answer (for example, "1 yes; 2 to 4 keep; 5 fix;
-   6 no"), and stop. Do not write the continuity entry or the resume prompt yet. When one of the
-   decisions could change what the notes or questions say, ask the decisions alone first, then
-   the rest. A section with nothing in it is left out.
+   6 no"), and stop. Do not write the resume prompt yet. When one of the decisions could change
+   what the notes or questions say, ask the decisions alone first, then the rest. A section with
+   nothing in it is left out.
 
-3. **Record the answers.**
+4. **Record the answers,** and bring this session's continuity entry up to date with them.
    - **Working notes:** write the kept ones into NOTES as numbered observations, as
      `/session-continuity:observe` does, and drop the ones the user declines. Make the fixes the
      user approved, and capture the larger ones where the project keeps its backlog. None is a
      normal answer. **No answer is not a no:** a candidate the user has not ruled on is held
-     over, as a "Candidate notes" line in this session's continuity entry, and is raised again
-     at the next handoff. Nothing goes into NOTES without a yes, and nothing is dropped without a
-     no.
+     over: its "Candidate notes" line stays in this session's continuity entry, and it is raised
+     again at the next handoff. Nothing goes into NOTES without a yes, and nothing is dropped
+     without a no.
    - **How to work:** an answer that holds everywhere becomes a dated entry in SCRATCHPAD; one
      that holds for this project only goes in the continuity entry, under "Decided", so that it
      travels with the project. Where the answer is better placed in a command or skill the user
      maintains, say so, and propose the change there instead. A question the user has not
-     answered is held over in the same way as a note, under "Open how-to-work questions" in this
-     session's continuity entry, and asked again at the next handoff. Silence changes nothing.
+     answered stays under "Open how-to-work questions" in this session's continuity entry, with
+     the date it was first asked, and is asked once more at the next handoff. Unanswered a second
+     time, it is dropped. Silence changes nothing.
    - **Questions and decisions:** each answer goes in the continuity entry, under "Decided", with
      who decided. An unanswered one stays under "Open questions".
-
-4. **Update the continuity log.** In CONTINUITY, mark finished items done in place, then add one
-   entry for this session at the top, under a dated heading, in the layout the protocol gives:
-   done, decided (and by whom), in progress, next, open questions, and any held-over candidate
-   notes and how-to-work questions. It includes the answers from step 2. Before writing any
-   filename, count, version, or commit hash, read it again at its source. Leave earlier entries
-   as they are.
 
 5. **Record observations, only if OBSERVATIONS is set.** Write them in REGISTER, as "The
    observations register" below sets out. In that folder:

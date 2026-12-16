@@ -26,7 +26,7 @@ The three answer different questions: where did we stop, what did we learn, and 
 | Command | What it does |
 | --- | --- |
 | `/session-continuity:init` | Creates the files from empty templates; never overwrites |
-| `/session-continuity:handoff` | Closes a session: asks everything that needs you in one message (open decisions, working notes, how to work), records the answers, updates the continuity log, commits and pushes, and only then ends with a prompt to paste into the next session |
+| `/session-continuity:handoff` | Closes a session: saves the continuity log first, asks everything that needs you in one message (open decisions, working notes, how to work), records the answers, commits and pushes, and only then ends with a prompt to paste into the next session |
 | `/session-continuity:observe` | Records one numbered observation in the working notes, after showing you the draft |
 
 A hook prints a few lines at the start of every session in a project that has a continuity log:
