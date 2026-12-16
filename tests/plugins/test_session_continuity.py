@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import subprocess
 from datetime import date
@@ -127,7 +128,7 @@ def _git(folder: Path, *args: str) -> None:
 
 def _latest(text: str):
     """Return the newest dated entry of a continuity log given as text."""
-    return status.latest_entry(status.sections(text))
+    return status.latest_entry(status.sections(text), date(2026, 3, 1))
 
 
 def _start(text: str):
@@ -152,9 +153,44 @@ def test_a_section_runs_to_the_next_heading_as_high() -> None:
     assert status.sections(text)[-1][2:] == (9, 11)
 
 
-def test_a_fence_inside_a_longer_fence_does_not_end_it() -> None:
-    """A block that shows another block is skipped whole."""
-    text = "````markdown\n```text\n```\n## 2030-01-01: shown\n````\n\n## 2026-01-12: real\n"
+@pytest.mark.parametrize(
+    ("text", "first", "last"),
+    [
+        ("## 2026-01-12: a\n\nx\n\n# Archive\n\n## 2025-01-01: b\n", 1, 4),
+        ("## 2026-01-12: a\n#42 is fixed\nmore\n", 1, 3),
+        # Line feeds only, as editors and sed count: not form feeds or Unicode separators.
+        ("one\x0ctwo\u2028three\n## 2026-01-12: a\r\nx\r\n", 2, 3),
+    ],
+)
+def test_where_a_section_ends(text: str, first: int, last: int) -> None:
+    """A higher heading ends a section, a line that only looks like one does not."""
+    newest = _latest(text).section
+    assert (newest.heading, newest.first, newest.last) == ("2026-01-12: a", first, last)
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "````markdown\n```text\n```\n## 2026-02-01: shown\n````",
+        "~~~\n## 2026-02-01: shown\n~~~",
+        "  ```markdown\n## 2026-02-01: shown\n  ```",
+        "```markdown\n```python\n## 2026-02-01: shown\n```",
+    ],
+)
+def test_headings_in_a_code_block_are_not_entries(block: str) -> None:
+    """Every kind of fence hides what it shows, and closes only on its own kind."""
+    assert _latest(f"{block}\n\n## 2026-01-12: real\n").when == date(2026, 1, 12)
+
+
+@pytest.mark.parametrize("line", ["```x``` is inline code", "    ```"])
+def test_a_line_that_is_not_a_fence_hides_nothing(line: str) -> None:
+    """Inline code and an indented block do not swallow the entries below them."""
+    assert _latest(f"{line}\n\n## 2026-01-12: real\n").when == date(2026, 1, 12)
+
+
+def test_only_headings_of_levels_two_to_four_are_entries() -> None:
+    """A dated title, or a dated heading deep inside an entry, is not an entry."""
+    text = "# 2026-02-01 title\n\n## 2026-01-12: real\n\n##### 2026-02-02 detail\n"
     assert _latest(text).when == date(2026, 1, 12)
 
 
@@ -167,10 +203,19 @@ def test_a_fence_inside_a_longer_fence_does_not_end_it() -> None:
         ("2026-01-10 -> 2026-01-12: a", date(2026, 1, 12)),
         ("2026-01-10 (late) to 2026-01-12: a", date(2026, 1, 12)),
         ("2026-01-10/12: a", date(2026, 1, 12)),
+        ("2026-01-10–12: a", date(2026, 1, 12)),
+        ("2026-01-10–01-12: a", date(2026, 1, 12)),
+        ("2026-01-10/01-12: a", date(2026, 1, 12)),
         ("2025-12-30→01-02: over the new year", date(2026, 1, 2)),
         # Not ranges: a title that starts with a number, and dates that cannot be.
         ("2026-01-10 – 14 rows filled", date(2026, 1, 10)),
-        ("2026-01-10 — 12-14 rows filled", date(2026, 1, 10)),
+        ("2026-01-10 – 01-14 rows filled", date(2026, 1, 10)),
+        ("2026-01-10 / 01-14 rows filled", date(2026, 1, 10)),
+        ("2026-01-10 to 01-14 people", date(2026, 1, 10)),
+        ("2026-01-10→01-10: a", date(2026, 1, 10)),
+        # Slips: an end before the start, and an end still to come.
+        ("2026-01-10 → 01-08: a", date(2026, 1, 10)),
+        ("2026-01-10→12-14: a", date(2026, 1, 10)),
         ("2026-01-10: to 2026-01-20 and beyond", date(2026, 1, 10)),
         ("2026-01-10→99: a", date(2026, 1, 10)),
         ("2026-01-10→04: a", date(2026, 1, 10)),
@@ -187,11 +232,26 @@ def test_the_entry_that_ended_last_is_the_newest() -> None:
     assert _latest(text).section.heading == "2026-01-08→12: long"
 
 
+def test_the_first_of_two_entries_on_one_day_wins() -> None:
+    """The newest goes at the top, so the first in the file is the later session."""
+    text = "## 2026-01-12 (late): b\n\n## 2026-01-12: a\n"
+    assert _latest(text).section.heading == "2026-01-12 (late): b"
+
+
+def test_a_date_to_come_is_not_the_latest_entry() -> None:
+    """A planned date is passed over; tomorrow's is allowed, for another time zone."""
+    found = status.sections("## 2026-02-01: board\n\n## 2026-01-12: real\n")
+    assert status.latest_entry(found, date(2026, 1, 12)).when == date(2026, 1, 12)
+    assert status.latest_entry(found, date(2026, 1, 31)).when == date(2026, 2, 1)
+
+
 def test_start_here_skips_spent_sections() -> None:
     """A section marked done or superseded is history, though its heading keeps the words."""
     text = (
         "## [x] 2026-01-09: was START HERE\n\n"
         "## Superseded: START HERE (2026-01-10)\n\n"
+        "## START HERE (2026-01-11) [x]\n\n"
+        "## RESTART HERE after a crash\n\n"
         "## Where things stand: START HERE (2026-01-12)\n\n"
         "## START HERE, an older one\n"
     )
@@ -211,6 +271,26 @@ def test_status_names_the_start_here_section_first(tmp_path: Path) -> None:
     assert "Start here: wiki/continuity.md, lines 3 to 6: START HERE (2026-01-12)" in text
     assert "read the START HERE section, then the latest continuity entry." in text
     assert text.endswith("Where the first two differ, the newer one holds.")
+
+
+def test_status_with_a_start_here_section_and_no_entry(tmp_path: Path) -> None:
+    """Only what exists is asked for, and nothing is compared with a missing entry."""
+    (tmp_path / "wiki").mkdir()
+    (tmp_path / "wiki" / "continuity.md").write_text("# Log\n\n## START HERE\n\nNext.\n")
+    env = {"CLAUDE_PLUGIN_OPTION_SCRATCHPAD_PATH": str(tmp_path / "absent.md")}
+    text = status.status(tmp_path, date(2026, 1, 13), environ=env, fetch=False)
+    assert "no dated entry yet" in text
+    assert text.endswith("Before starting work, read the START HERE section.")
+
+
+def test_a_stray_byte_does_not_cost_the_status(tmp_path: Path) -> None:
+    """A byte-order mark, or a byte that is not UTF-8, in either file is survivable."""
+    (tmp_path / "wiki").mkdir()
+    (tmp_path / "wiki" / "continuity.md").write_bytes(b"\xef\xbb\xbf## 2026-01-12: caf\xe9\n")
+    (tmp_path / "wiki" / "working-notes.md").write_bytes(b"## Obs 1 caf\xe9\n")
+    text = status.status(tmp_path, date(2026, 1, 13), environ={}, fetch=False)
+    assert "latest entry yesterday, lines 1 to 1: 2026-01-12: caf" in text
+    assert "1 observation, highest number 1" in text
 
 
 def test_status_names_a_section_that_is_both_only_once(tmp_path: Path) -> None:
@@ -312,7 +392,7 @@ def test_status_text_from_the_templates(tmp_path: Path) -> None:
     assert "Continuity log: wiki/continuity.md | no dated entry yet" in text
     assert "Working notes: wiki/working-notes.md | no numbered observations" in text
     assert "Scratchpad:" not in text
-    assert text.endswith("read the latest continuity entry.")
+    assert text.endswith("read the continuity log.")
 
 
 def test_git_state_of_a_repository_without_a_remote(tmp_path: Path) -> None:
@@ -369,10 +449,54 @@ def test_git_state_is_empty_outside_a_repository(tmp_path: Path) -> None:
     assert status.git_state(tmp_path, fetch=False) == ""
 
 
-def test_main_never_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """The hook exits 0 even when its inputs are unusable."""
-    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path / "does-not-exist"))
+def _run_hook(project: Path, cwd: Path) -> subprocess.CompletedProcess[str]:
+    """Run the command in hooks.json as Claude Code does, for a project folder."""
+    hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())
+    return subprocess.run(
+        ["bash", "-c", hooks["hooks"]["SessionStart"][0]["hooks"][0]["command"]],
+        env={
+            "PATH": os.environ["PATH"],
+            "HOME": str(cwd),
+            "CLAUDE_PLUGIN_ROOT": str(PLUGIN),
+            "CLAUDE_PROJECT_DIR": str(project),
+        },
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_the_hook_prints_the_status_of_the_project(tmp_path: Path) -> None:
+    """The real command, run from elsewhere, prints the named project's status."""
+    project = tmp_path / "project"
+    (project / "wiki").mkdir(parents=True)
+    (project / "wiki" / "continuity.md").write_text("## 2026-01-12 (Mon): a\n")
+    done = _run_hook(project, tmp_path)
+    assert (done.returncode, done.stderr) == (0, "")
+    assert done.stdout.startswith("# Session continuity\n\nProject: project | ")
+    assert "lines 1 to 1: 2026-01-12 (Mon): a" in done.stdout
+
+
+def test_the_hook_prints_nothing_without_a_log(tmp_path: Path) -> None:
+    """Not even a blank line, in a project that has not been set up."""
+    done = _run_hook(tmp_path, tmp_path)
+    assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+
+
+def test_main_fetches_and_never_fails(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The hook checks the remote by default, and an error costs the status, not the session."""
+
+    def failing(_project: Path, _today: date, environ: object = None, fetch: bool = True) -> str:
+        assert fetch, "the hook must check the remote"
+        print("reached")
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(status, "status", failing)
     assert status.main() == 0
+    assert capsys.readouterr().out == "reached\n"
 
 
 def test_manifest_declares_the_options() -> None:

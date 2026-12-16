@@ -41,7 +41,7 @@ import os
 import re
 import subprocess
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
@@ -66,17 +66,22 @@ HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 DATED = re.compile(r"(\d{4})-(\d{2})-(\d{2})\b(.*)$")
 # The end of a session that ran over several days, as it follows the first date:
 # "→01-14", " → 2026-01-14", " (late) to 2026-01-14", or, with no space, "→14" or "/14".
-# A dash with spaces round it is not read as a range: it usually starts the title.
+# Only an arrow may have spaces round it, and "to" needs a full date, since a title can
+# start " – 12-14 rows" or " to 12-14 people". A day on its own is in the same month; a
+# range into the next month names the month.
 RANGE_END = re.compile(
-    r"(?:\s*\([^)]*\))?\s*(?:→|->|–|/|\bto\b)\s*(?:(\d{4})-)?(\d{2})-(\d{2})(?![\d-])"
+    r"(?:\s*\([^)]*\))?"
+    r"(?:(?:\s*(?:→|->)\s*|[–/])(?:(\d{4})-)?|\s+to\s+(\d{4})-)"
+    r"(\d{2})-(\d{2})(?![\d-])"
 )
 RANGE_END_DAY = re.compile(r"(?:→|->|–|/)(\d{2})(?![\d-])")
 # The section a log keeps for the next session, unless its heading says it is spent.
 START_HERE = re.compile(r"\bSTART HERE\b")
-SPENT = re.compile(r"^\[x\]|\bsuperseded\b", re.IGNORECASE)
+SPENT = re.compile(r"\[x\]|\bsuperseded\b", re.IGNORECASE)
 # A numbered observation in the working notes: "## Obs 12 ..." or "## Observation 12 ...".
 OBSERVATION = re.compile(r"^#{2,4}\s+Obs(?:ervation)?\s+(\d+)\b", re.IGNORECASE)
-CODE_FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
+# A fence is indented by three spaces at most, and text after backticks holds no backtick.
+CODE_FENCE = re.compile(r"^ {0,3}(`{3,}(?=[^`]*$)|~{3,})(.*)$")
 
 
 class Section(NamedTuple):
@@ -113,11 +118,28 @@ def project_dir(environ: dict[str, str] | None = None) -> Path:
 
 
 def read(path: Path) -> str:
-    """Return a file's text, or an empty string when it cannot be read."""
+    """
+    Return a file's text, or an empty string when it cannot be read.
+
+    Bytes that are not UTF-8 are replaced, so one stray character does not cost the status.
+    """
     try:
-        return path.read_text(encoding="utf-8")
+        return path.read_bytes().decode("utf-8-sig", errors="replace")
     except OSError:
         return ""
+
+
+def _lines(text: str) -> list[str]:
+    """
+    Split a text into lines as editors and ``sed`` count them, at line feeds only.
+
+    ``str.splitlines`` also splits at form feeds and other rare characters, which would
+    put every later line number out.
+    """
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    return [line.rstrip("\r") for line in lines]
 
 
 def _outside_fences(text: str) -> list[tuple[int, str]]:
@@ -129,7 +151,7 @@ def _outside_fences(text: str) -> list[tuple[int, str]]:
     """
     kept: list[tuple[int, str]] = []
     fence = ""
-    for number, line in enumerate(text.splitlines(), start=1):
+    for number, line in enumerate(_lines(text), start=1):
         match = CODE_FENCE.match(line)
         if match and not fence:
             fence = match.group(1)
@@ -147,7 +169,7 @@ def sections(text: str) -> list[Section]:
         match = HEADING.match(line)
         if match:
             found.append((number, len(match.group(1)), match.group(2)))
-    total = len(text.splitlines())
+    total = len(_lines(text))
     return [
         Section(
             level,
@@ -164,13 +186,13 @@ def _end_date(start: date, rest: str) -> date:
     try:
         match = RANGE_END.match(rest)
         if match:
-            month, day = int(match.group(2)), int(match.group(3))
-            if match.group(1):
-                end = date(int(match.group(1)), month, day)
+            year = match.group(1) or match.group(2)
+            month, day = int(match.group(3)), int(match.group(4))
+            if year:
+                end = date(int(year), month, day)
             else:
-                end = date(start.year, month, day)
-                if end < start:  # a session that ran over the new year
-                    end = date(start.year + 1, month, day)
+                new_year = (start.month, month) == (12, 1)
+                end = date(start.year + new_year, month, day)
         else:
             match = RANGE_END_DAY.match(rest)
             end = start.replace(day=int(match.group(1))) if match else start
@@ -179,14 +201,16 @@ def _end_date(start: date, rest: str) -> date:
     return max(start, end)
 
 
-def latest_entry(found: list[Section]) -> Entry | None:
+def latest_entry(found: list[Section], today: date) -> Entry | None:
     """
     Return the newest dated entry among a continuity log's sections.
 
-    The newest is the one whose session ended last, wherever it sits in the file, so
-    the result is right whether the log grows upwards or downwards. Among entries that
-    ended on the same day, the first in the file wins.
+    The newest is the one whose session ended last, wherever it sits in the file. Among
+    entries that ended on the same day the first in the file wins, as the newest goes at
+    the top. A date still to come is a plan or a slip, not a session; one day of grace
+    covers a log written in a time zone ahead of this machine's.
     """
+    limit = today + timedelta(days=1)
     best: Entry | None = None
     for section in found:
         match = DATED.match(section.heading)
@@ -197,6 +221,10 @@ def latest_entry(found: list[Section]) -> Entry | None:
         except ValueError:
             continue
         when = _end_date(start, match.group(4))
+        if when > limit:
+            when = start
+        if when > limit:
+            continue
         if best is None or when > best.when:
             best = Entry(when, section)
     return best
@@ -325,7 +353,7 @@ def status(
     lines.append(f"Project: {project.name} | {state or 'not a Git repository'}")
 
     found = sections(continuity_text)
-    entry = latest_entry(found)
+    entry = latest_entry(found, today)
     beacon = start_here(found)
     if entry and beacon == entry.section:
         beacon = None  # one section is both; naming it once is enough
@@ -359,8 +387,10 @@ def status(
         lines.append(f"Scratchpad: {scratchpad}")
 
     first = ["the START HERE section"] if beacon else []
-    if entry or not beacon:
+    if entry:
         first.append("the latest continuity entry")
+    elif not beacon:
+        first.append("the continuity log")
     if has_scratchpad:
         first.append("the scratchpad")
     lines.append("")
