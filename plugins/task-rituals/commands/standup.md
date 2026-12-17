@@ -37,14 +37,13 @@ On a new system some of these are empty or missing: work from what is there.
 **Calendar and mail, when the session can read them.** If calendar or mail tools are connected,
 read them before anything is committed: the day's events, with the time they leave for focus
 work, and the next deadlines on the calendar; and the mail since the last stand-up, checking each
-open row in `waiting-for.md` for a reply. Make the first sweep in a view that shows only each
-message's metadata (sender, recipients, date), with no subject or preview text: a preview of an
-HR or personal message is already more than the metadata. Then, for work mail only, read the
-subjects and previews, and read the message bodies before
-reporting a date, a meeting, or a reply as missing: a thread's metadata (sender, subject, date)
-can show a gap that the text fills. For HR, health, and personal mail, read the metadata only,
-and tell the user what has arrived for them to read. Without these tools, skip this and say so
-once.
+open row in `waiting-for.md` for a reply. Where the tool allows it, make the first sweep in a
+view that shows only each message's metadata (sender, recipients, date), with no subject or
+preview text: a preview of an HR or personal message is already more than the metadata. Then, for
+work mail only, read the subjects and previews, and read the message bodies before reporting a
+date, a meeting, or a reply as missing: a thread's metadata (sender, recipients, date) can show a
+gap that the text fills. For HR, health, and personal mail, read the metadata only, and tell the
+user what has arrived for them to read. Without these tools, skip this and say so once.
 
 Three limits hold here:
 
