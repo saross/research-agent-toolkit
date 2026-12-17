@@ -1,7 +1,7 @@
 {
   "name": "task-rituals",
   "displayName": "Task rituals",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A small personal task system run by daily and weekly rituals: a few focus slots, an inbox, a backlog, a waiting-for list, a time log, a daily stand-up and recap, a weekly review with reports for collaborators, and a monthly retrospective. Plain Markdown files in a folder you own.",
   "author": { "name": "Shawn Ross", "url": "https://github.com/saross" },
   "repository": "https://github.com/saross/research-agent-toolkit",

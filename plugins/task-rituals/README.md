@@ -110,8 +110,9 @@ collaborators never use the internal tone; each person's entry in `collaborators
 ## What it does not do
 
 - **It sends nothing.** Reports and messages are drafts for you to read and send.
-- **It calls no service.** No calendar, email, issue tracker, or paid model call beyond the
-  session you are already in.
+- **It calls no service of its own.** The stand-up reads your calendar and mail only if you have
+  connected those tools to Claude Code, and it changes nothing in them. No command uses an issue
+  tracker, or a paid model call beyond the session you are already in.
 - **It remembers only what is in the files.** There is no separate memory store; patterns are
   read from your recent stand-ups, the time log, and the history on each slot.
 
