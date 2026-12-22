@@ -1827,7 +1827,27 @@ class TestPacingBetweenProcesses:
         self._last(tmp_path).write_text("4999.600")
         lit_search._pace_host(self.HOST)
         assert no_real_sleep == [pytest.approx(lit_search.HOST_MIN_INTERVAL[self.HOST] - 0.4)]
-        assert self._last(tmp_path).read_text() == "5000.000"
+        assert float(self._last(tmp_path).read_text()) == 5000.0
+
+    def test_a_time_a_moment_ahead_is_still_a_recent_request(
+        self, tmp_path, monkeypatch, no_real_sleep, reset_pacing
+    ):
+        """
+        It once passed for a clock that was set back, and nobody waited.
+
+        The time was kept rounded, so it could lie up to half a millisecond
+        ahead of the next process in the queue.
+        """
+        monkeypatch.setattr(lit_search.time, "time", lambda: 5000.0)
+        self._last(tmp_path).parent.mkdir(parents=True)
+        self._last(tmp_path).write_text("5000.0004")
+        lit_search._pace_host(self.HOST)
+        assert no_real_sleep == [pytest.approx(lit_search.HOST_MIN_INTERVAL[self.HOST])]
+
+    def test_the_time_is_kept_in_full(self, tmp_path, monkeypatch, no_real_sleep, reset_pacing):
+        monkeypatch.setattr(lit_search.time, "time", lambda: 5000.123456)
+        lit_search._pace_host(self.HOST)
+        assert float(self._last(tmp_path).read_text()) == 5000.123456
 
     @pytest.mark.parametrize("last", ["", "4000.0", "9999.0", "not a time"])
     def test_no_wait_without_a_recent_request(
@@ -1855,11 +1875,18 @@ class TestPacingBetweenProcesses:
         assert not (tmp_path / "state").exists()
 
     def test_processes_that_start_together_go_one_at_a_time(self, tmp_path):
-        """Four real processes, a floor of 0.2 seconds, and no two closer than that."""
+        """
+        Four real processes, a floor of 0.2 seconds, and no two turns closer than that.
+
+        Each prints the last time that it read under the lock, which is the one it kept. A time
+        taken after that would also measure how busy the machine is.
+        """
         script = (
             "import sys, time; sys.path.insert(0, sys.argv[1]); import lit_search\n"
+            "clock, seen = time.time, []\n"
+            "time.time = lambda: seen.append(clock()) or seen[-1]\n"
             "for _ in range(2):\n"
-            "    assert lit_search._wait_for_turn('a-host', 0.2); print(time.time(), flush=True)"
+            "    assert lit_search._wait_for_turn('a-host', 0.2); print(seen[-1], flush=True)"
         )
         folder = str(Path(lit_search.__file__).parent)
         running = [

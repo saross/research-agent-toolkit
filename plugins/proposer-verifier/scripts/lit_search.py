@@ -499,11 +499,13 @@ def _wait_for_turn(host: str, interval: float) -> bool:
                 since = time.time() - float(turn.read() or 0)
             except ValueError:
                 since = interval  # not a time: start afresh
-            if 0 <= since < interval:  # a time in the future means the clock was set back
-                time.sleep(interval - since)
+            # Just now, give or take the clock's own steps. A time further in the
+            # future means that the clock was set back, and says nothing.
+            if abs(since) < interval:
+                time.sleep(interval - max(since, 0))
             turn.seek(0)
             turn.truncate()
-            turn.write(f"{time.time():.3f}")
+            turn.write(repr(time.time()))  # in full: rounded up, it would lie ahead
             turn.flush()
     except OSError as error:
         log.debug("pacing this process alone: %s", error)
