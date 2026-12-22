@@ -21,12 +21,17 @@ passed too, since only the block at its end was looked at.
 A **draft** is complete when it has every section of the scout's output
 contract; ends with the closing marker of its claims block; and holds, for
 each row of the Findings table that has a DOI, exactly one claim in each of
-the five categories, and no claim for anything else.
+the five categories, saying what the table shows, and no claim for anything
+else.
 
 A **report** is complete when it has the verifier's own sections and every
-section of the draft; ends with its closing marker; keeps every row of the
-draft's table in the corrected one; and gives exactly one verdict for each
-claim, naming the same identifier, DOI, category, and proposed value.
+section of the draft; ends with its closing marker; copies the draft's table;
+has the same papers under the same numbers in the corrected table, with a
+passed value as it was and a failed one changed; and gives exactly one
+verdict for each claim, naming the same identifier, DOI, category, and
+proposed value. The claims are read from the draft again, and CLAIMS must
+still hold them: a list cut short between the two steps would otherwise
+decide what counts as checked.
 
 What it can't see: a paper that the proposer found and then left out of both
 the table and the claims.
@@ -49,6 +54,7 @@ import json
 import re
 import sys
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
 from loop_tools import extract_block, parse_record
@@ -72,6 +78,17 @@ DRAFT_SECTIONS = (
 #: The sections the verifier adds.
 REPORT_SECTIONS = ("Verification", "Original findings table", "Corrected findings table")
 MACHINE_SECTION = "Machine-readable"
+
+#: The column of the table that shows each kind of claim. A year stands in
+#: brackets after the authors. `doi_resolves` has no column of its own.
+COLUMNS = {
+    "authors": "authors (year)",
+    "year": "authors (year)",
+    "title": "title",
+    "citation_count": "cites",
+}
+#: How a table says that there is no value.
+NO_VALUE = frozenset({"", "-", "–", "—", "?", "n/a", "none", "null", "unknown"})
 
 #: A DOI inside a table cell, which may be plain, in backticks, or a link.
 CELL_DOI = re.compile(r"10\.\d{4,9}/[^\s`<>\]|]+")
@@ -106,31 +123,74 @@ def find_section(sections: dict[str, str], name: str) -> str | None:
     return None
 
 
-def table_rows(section: str) -> list[tuple[str, str]]:
+@dataclass(frozen=True)
+class Row:
+    """One row of a findings table."""
+
+    number: str
+    doi: str  # in canonical form; empty when the row has none
+    cells: dict[str, str]  # every cell as plain text, by its column's name
+
+
+def read_table(section: str) -> tuple[list[Row], list[str]]:
     """
-    Read the first table in `section` that has a DOI column.
+    Read the findings table in `section`: the one table with a DOI column.
 
     Returns:
-        For each row, the text of its first cell (the row number) and its
-        DOI in canonical form, or an empty string when it has none.
+        Its rows, and a line for each thing that makes the table ambiguous:
+        a second table, a row that is short of cells, or a number that is
+        missing or used twice.
     """
-    rows: list[tuple[str, str]] = []
-    column: int | None = None
-    for line in section.splitlines():
-        line = line.strip()
+    rows: list[Row] = []
+    problems: list[str] = []
+    names: list[str] | None = None  # the columns of the table being read
+    tables = 0
+    for line in map(str.strip, section.splitlines()):
         if not line.startswith("|"):
-            if rows:
-                break
-            column = None
+            names = None
             continue
-        cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", line)[1:-1]]
-        if column is None:
-            names = [cell.casefold() for cell in cells]
-            column = names.index("doi") if "doi" in names else None
-        elif cells and not all(re.fullmatch(r":?-+:?", cell) for cell in cells):
-            found = CELL_DOI.search(cells[column]) if column < len(cells) else None
-            rows.append((cells[0], cell_doi(found.group(0)) if found else ""))
-    return rows
+        cells = [plain(cell) for cell in re.split(r"(?<!\\)\|", line)[1:-1]]
+        if names is None:
+            names = cells
+            tables += "doi" in names
+        elif "doi" in names and not all(re.fullmatch(r":?-+:?", cell) for cell in cells):
+            if len(cells) != len(names):
+                problems.append(f"the row '{line[:60]}' doesn't have {len(names)} cells")
+                continue
+            found = CELL_DOI.search(cells[names.index("doi")])
+            doi = cell_doi(found.group(0)) if found else ""
+            rows.append(Row(cells[0], doi, dict(zip(names, cells, strict=True))))
+    if tables > 1:
+        problems.append("there are two tables with a DOI column")
+    numbers = [row.number for row in rows]
+    problems += [f"two rows have the number {number}" for number in repeats(numbers) if number]
+    problems += ["a row has no number"] * ("" in numbers)
+    return rows, problems
+
+
+def plain(text: object) -> str:
+    """Return text as a reader sees it: no Markdown emphasis or escapes, one kind of space."""
+    text = re.sub(r"\\([|*_`])", r"\1", re.sub(r"(?<!\\)[*`]", "", str(text)))
+    return " ".join(text.split()).casefold()
+
+
+def as_shown(category: str, text: object) -> str:
+    """
+    Reduce a claimed value, or the cell that shows it, to a form that can be compared.
+
+    Authors come without the year that follows them, a year on its own, and a
+    count without separators. No value at all is an empty string.
+    """
+    value = "" if text is None else plain(text)
+    if category in ("authors", "year"):
+        dated = re.fullmatch(r"(.*?)\s*\((\d{4})[a-z]?\)", value)
+        if category == "year":
+            value = dated.group(2) if dated else value
+        elif dated:
+            value = dated.group(1)
+    elif category == "citation_count":
+        value = re.sub(r"[,\s]", "", value)
+    return "" if value in NO_VALUE else value
 
 
 def cell_doi(text: str) -> str:
@@ -143,7 +203,7 @@ def cell_doi(text: str) -> str:
 
 def same_value(first: object, second: object) -> bool:
     """Whether two claimed values are the same, whatever type carried them."""
-    return str(first).strip().casefold() == str(second).strip().casefold()
+    return plain(first) == plain(second)
 
 
 def last_line(text: str) -> str:
@@ -179,6 +239,12 @@ def repeats(values: list) -> list:
     return [value for value, count in Counter(values).items() if count > 1]
 
 
+def shows(row: Row, category: str, value: object) -> bool:
+    """Whether the row shows this value. A column that isn't there can't show another."""
+    cell = row.cells.get(COLUMNS.get(category, ""))
+    return cell is None or as_shown(category, cell) == as_shown(category, value)
+
+
 def check_draft(text: str) -> tuple[list[dict], list[str]]:
     """
     Check a proposer's draft.
@@ -193,15 +259,18 @@ def check_draft(text: str) -> tuple[list[dict], list[str]]:
             problems.append(f"there is no '## {name}' section")
     claims = read_block(text, "claims.jsonl", problems)
 
-    rows = table_rows(find_section(sections, FINDINGS) or "")
-    dois = [doi for _, doi in rows if doi]
+    rows, ambiguous = read_table(find_section(sections, FINDINGS) or "")
+    problems += [f"Findings table: {line}" for line in ambiguous]
+    dois = [row.doi for row in rows if row.doi]
     if not rows:
         problems.append("the Findings table has no rows")
     elif not dois:
         problems.append("no row of the Findings table has a DOI, so nothing can be verified")
     problems += [f"two rows of the Findings table have the DOI {doi}" for doi in repeats(dois)]
     problems += [
-        f"row {number} has no number of its own" for number in repeats([n for n, _ in rows])
+        f"the Findings table has no '{column}' column"
+        for column in dict.fromkeys(COLUMNS.values())
+        if rows and column not in rows[0].cells
     ]
 
     problems += [
@@ -213,17 +282,20 @@ def check_draft(text: str) -> tuple[list[dict], list[str]]:
     problems += [
         f"claim {claim.get('claim_id')} has no value" for claim in claims if "value" not in claim
     ]
-    expected = {(doi, category): row for row, doi in rows if doi for category in CATEGORIES}
+    expected = {(row.doi, category): row for row in rows if row.doi for category in CATEGORIES}
     problems += [
-        f"row {row} ({doi}) has no {category} claim"
+        f"row {row.number} ({doi}) has no {category} claim"
         for (doi, category), row in expected.items()
         if (doi, category) not in set(keys)
     ]
-    problems += [
-        f"claim {claim.get('claim_id')} is not about any row of the Findings table"
-        for claim, key in zip(claims, keys, strict=True)
-        if key not in expected
-    ]
+    for claim, key in zip(claims, keys, strict=True):
+        if key not in expected:
+            name = claim.get("claim_id")
+            problems.append(f"claim {name} is not about any row of the Findings table")
+        elif not shows(expected[key], key[1], claim.get("value")):
+            problems.append(
+                f"row {expected[key].number} doesn't show the {key[1]} that is claimed for it"
+            )
     return claims, problems
 
 
@@ -231,8 +303,9 @@ def check_report(text: str, draft: str, claims: list[dict]) -> tuple[list[dict],
     """
     Check a verifier's report against the draft and the draft's claims.
 
-    `claims` is empty for a draft from before the claims block existed. The
-    report then holds the single `_legacy` line, and no verdicts to match.
+    `claims` are the draft's own, or empty for a draft from before the claims
+    block existed. The report then holds the single `_legacy` line, and no
+    verdicts to match.
 
     Returns:
         Its verdicts, and a line for each problem found. A line that starts
@@ -251,12 +324,15 @@ def check_report(text: str, draft: str, claims: list[dict]) -> tuple[list[dict],
         elif sections[heading].split() != passage.split():
             problems.append(f"CHANGED: '## {heading}' differs from the draft")
 
-    kept = {number for number, _ in table_rows(find_section(sections, REPORT_SECTIONS[2]) or "")}
-    problems += [
-        f"row {number} is missing from the corrected table"
-        for number, _ in table_rows(find_section(before, FINDINGS) or "")
-        if number not in kept
-    ]
+    drafted, _ = read_table(find_section(before, FINDINGS) or "")
+    tables = {}
+    for name in REPORT_SECTIONS[1:]:
+        tables[name], ambiguous = read_table(find_section(sections, name) or "")
+        problems += [f"{name}: {line}" for line in ambiguous]
+    original, corrected = tables.values()
+    if original != drafted:
+        problems.append("the original findings table is not the draft's")
+    problems += compare_papers(drafted, corrected)
 
     verdicts = read_block(text, "corrections.jsonl", problems)
     if not claims:
@@ -277,7 +353,50 @@ def check_report(text: str, draft: str, claims: list[dict]) -> tuple[list[dict],
             problems.append(f"the verdict for {claim_id} names another DOI or category")
         elif not same_value(verdict.get("proposer_value"), claim.get("value")):
             problems.append(f"the verdict for {claim_id} is on another value than the draft's")
+        else:
+            problems += check_correction(corrected, verdict)
     return verdicts, problems
+
+
+def compare_papers(drafted: list[Row], corrected: list[Row]) -> list[str]:
+    """
+    Say where the corrected table doesn't list the draft's papers under the draft's numbers.
+
+    The other sections refer to rows by number, and a reader takes the paper
+    from this table, so a paper swapped for another here would carry the
+    first one's verdicts. A row without a DOI is known by its title.
+    """
+    before = {row.number: row for row in drafted}
+    after = {row.number: row for row in corrected}
+    problems = [f"row {n} is missing from the corrected table" for n in before if n not in after]
+    problems += [
+        f"row {n} of the corrected table is not in the draft" for n in after if n not in before
+    ]
+    for number in before.keys() & after.keys():
+        old, new = before[number], after[number]
+        if old.doi != new.doi or (not old.doi and old.cells.get("title") != new.cells.get("title")):
+            problems.append(f"row {number} of the corrected table is about another paper")
+    return sorted(problems)
+
+
+def check_correction(corrected: list[Row], verdict: dict) -> list[str]:
+    """
+    Check that the corrected table does what the verdict says.
+
+    A value that passed, or that nobody could check, stays as it was claimed.
+    One that failed is no longer shown. A partial match may go either way.
+    """
+    doi, category = key_of(verdict)
+    row = next((row for row in corrected if row.doi == doi), None)
+    status = str(verdict.get("status") or "").strip().casefold()
+    if row is None or category not in COLUMNS or status == "partial":
+        return []
+    kept = shows(row, category, verdict.get("proposer_value"))
+    if status == "fail" and kept:
+        return [f"row {row.number} still shows the {category} that failed"]
+    if status != "fail" and not kept:
+        return [f"row {row.number} shows another {category} than the one that was checked"]
+    return []
 
 
 def report_problems(path: Path, problems: list[str]) -> bool:
@@ -292,6 +411,11 @@ def report_problems(path: Path, problems: list[str]) -> bool:
         if len(failures) > MOST_PROBLEMS:
             print(f"- and {len(failures) - MOST_PROBLEMS} more", file=sys.stderr)
     return bool(failures)
+
+
+def has_claims_block(text: str) -> bool:
+    """Whether a draft has, or was meant to have, a claims block. Older drafts have none."""
+    return "claims.jsonl" in text
 
 
 def write_records(target: Path, records: list[dict]) -> None:
@@ -314,15 +438,18 @@ def main(argv: list[str]) -> int:
         target.write_text("", encoding="utf-8")
         text = Path(argv[2]).read_text(encoding="utf-8", errors="replace")
         if argv[1] == "draft":
-            if "<!-- BEGIN claims.jsonl -->" not in text and "claims.jsonl" not in text:
+            if not has_claims_block(text):
                 print(f"check_scout: {argv[2]} has no claims block", file=sys.stderr)
                 return 3
             records, problems = check_draft(text)
         else:
             draft = Path(argv[3]).read_text(encoding="utf-8", errors="replace")
             lines = Path(argv[4]).read_text(encoding="utf-8").splitlines()
-            claims = [json.loads(line) for line in lines if line.strip()]
+            claims, faults = check_draft(draft) if has_claims_block(draft) else ([], [])
             records, problems = check_report(text, draft, claims)
+            if [json.loads(line) for line in lines if line.strip()] != claims:
+                problems.append(f"{argv[4]} doesn't hold the draft's claims: check the draft again")
+            problems += [f"the draft: {line}" for line in faults]
     except (OSError, ValueError) as error:
         print(f"check_scout: {error}", file=sys.stderr)
         return 1

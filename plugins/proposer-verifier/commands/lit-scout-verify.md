@@ -56,8 +56,10 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_scout.py" draft \
   older versions don't. Go on: the verifier reads the table, and its report
   holds a single `_legacy` line in place of verdicts. Tell the user that the
   outcome then rests on the report's own words.
-- **Exit status 1:** show the user what is wrong with it, and ask whether to
-  go on. Don't change their file.
+- **Exit status 1:** stop, and show the user what is wrong with it. A verdict
+  on it would not be sound. If the repair is mechanical, such as a heading
+  that lost its hashes, offer to verify a repaired copy in the run's folder,
+  and wait for a yes. Never change their file.
 
 ### Step 2: start the verifier
 

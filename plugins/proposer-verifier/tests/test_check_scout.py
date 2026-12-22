@@ -20,11 +20,14 @@ import check_scout  # noqa: E402
 VALUES = {
     "authors": "Ash & Birch (2020)",
     "year": 2020,
-    "title": "A title",
+    "title": "A | B",
     "citation_count": 7,
     "doi_resolves": True,
 }
-TABLE_HEAD = "| # | Fit | Title | DOI | Status |\n| --- | --- | --- | --- | --- |\n"
+TABLE_HEAD = (
+    "| # | Fit | Cites | Authors (Year) | Title | DOI | Status |\n"
+    "| --- | --- | --- | --- | --- | --- | --- |\n"
+)
 
 
 def claim(number: int, category: str) -> dict:
@@ -61,8 +64,14 @@ def block(marker: str, records: list[dict]) -> str:
 
 def table(rows: int, extra: str = "") -> str:
     """Return a findings table of `rows` rows, and any `extra` row."""
-    lines = [f"| {n} | HIGH | A \\| B {n} | 10.1234/P{n} | NEW |\n" for n in range(1, rows + 1)]
+    lines = [table_row(n) for n in range(1, rows + 1)]
     return TABLE_HEAD + "".join(lines) + extra
+
+
+def table_row(number: int, doi: str | None = None, title: str = "A \\| B") -> str:
+    """Return a row that shows what `claims_for` claims, or one with another DOI or title."""
+    doi = f"10.1234/P{number}" if doi is None else doi
+    return f"| {number} | HIGH | 7 | Ash & Birch (2020) | {title} | {doi} | NEW |\n"
 
 
 def draft(rows: int = 3, claims: list[dict] | None = None, extra_row: str = "") -> str:
@@ -137,11 +146,11 @@ def test_a_claim_made_twice_is_found() -> None:
 
 
 def test_a_row_without_a_doi_needs_no_claims() -> None:
-    assert draft_problems(draft(extra_row="| 4 | LOW | No DOI here | none | NEW |\n")) == ""
+    assert draft_problems(draft(extra_row=table_row(4, doi="none"))) == ""
 
 
 def test_a_table_without_any_doi_cannot_be_verified() -> None:
-    text = draft(rows=0, claims=[], extra_row="| 1 | LOW | No DOI here | none | NEW |\n")
+    text = draft(rows=0, claims=[], extra_row=table_row(1, doi="none"))
     assert "no row of the Findings table has a DOI" in draft_problems(text)
 
 
@@ -177,8 +186,39 @@ def test_a_damaged_ending_is_found(damage, expected: str) -> None:
     ],
 )
 def test_a_doi_is_read_however_the_cell_writes_it(cell: str, doi: str) -> None:
-    rows = check_scout.table_rows(TABLE_HEAD + f"| 1 | HIGH | T | {cell} | NEW |\n")
-    assert rows == [("1", doi)]
+    rows, problems = check_scout.read_table(TABLE_HEAD + table_row(1, doi=cell))
+    assert ([row.doi for row in rows], problems) == ([doi], [])
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "category"),
+    [
+        ("Ash & Birch (2020)", "Cole et al. (2020)", "authors"),
+        ("Ash & Birch (2020)", "Ash & Birch (2021)", "year"),
+        ("A \\| B", "Another title", "title"),
+        ("| 7 |", "| 70 |", "citation_count"),
+    ],
+)
+def test_the_table_shows_what_is_claimed(old: str, new: str, category: str) -> None:
+    """The claims are what gets checked, and the table is what gets read."""
+    text = draft().replace(table_row(2), table_row(2).replace(old, new))
+    assert f"row 2 doesn't show the {category} that is claimed" in draft_problems(text)
+
+
+def test_formatting_is_not_a_difference() -> None:
+    marked = table_row(2).replace("A \\| B", "**A  \\| b**").replace("| 7 |", "| `7` |")
+    assert draft_problems(draft().replace(table_row(2), marked)) == ""
+
+
+def test_thousands_and_missing_counts_compare() -> None:
+    claims = claims_for(2)
+    claims[3]["value"], claims[8]["value"] = 1414, None
+    first, second = (
+        table_row(1).replace("| 7 |", "| 1,414 |"),
+        table_row(2).replace("| 7 |", "| — |"),
+    )
+    text = draft(rows=2, claims=claims).replace(table(2), TABLE_HEAD + first + second)
+    assert draft_problems(text) == ""
 
 
 # ---------------------------------------------------------------------------
@@ -228,10 +268,79 @@ def test_a_report_that_lost_its_middle_is_found() -> None:
     assert "the draft's '## Thematic clusters' section is missing" in problems
 
 
-def test_a_row_lost_from_the_corrected_table_is_found() -> None:
-    head, corrected = report().split("## Corrected findings table")
-    text = head + "## Corrected findings table" + corrected.replace("| 2 | HIGH |", "| 1 | HIGH |")
-    assert "row 2 is missing from the corrected table" in report_problems(text)
+def with_tables(original: str, corrected: str, verdicts: list[dict] | None = None) -> str:
+    """Return the usual report with other tables in it."""
+    text, mark = report(verdicts=verdicts), "## Corrected findings table"
+    head, tail = text.split(mark)
+    return head.replace(table(3), original) + mark + tail.replace(table(3), corrected)
+
+
+@pytest.mark.parametrize(
+    ("corrected", "expected"),
+    [
+        (TABLE_HEAD + table_row(1) + table_row(3), "row 2 is missing from the corrected table"),
+        (table(3, table_row(4)), "row 4 of the corrected table is not in the draft"),
+        (table(3).replace("10.1234/P2", "10.1234/P1"), "row 2 of the corrected table is about"),
+        (table(3).replace("| 2 | HIGH |", "| 1 | HIGH |"), "two rows have the number 1"),
+        (table(3).replace("| 2 | HIGH |", "|  | HIGH |"), "a row has no number"),
+        (table(2) + "\nAnd:\n\n" + TABLE_HEAD + table_row(3), "two tables with a DOI column"),
+        (table(2) + "| 3 | HIGH | 10.1234/P3 |\n", "doesn't have 7 cells"),
+        ("", "row 1 is missing from the corrected table"),
+    ],
+)
+def test_the_corrected_table_lists_the_same_papers(corrected: str, expected: str) -> None:
+    """One paper swapped for another used to pass with the first one's verdicts (GPT's review)."""
+    assert expected in report_problems(with_tables(table(3), corrected))
+
+
+@pytest.mark.parametrize("original", ["", table(2), table(3).replace("| 7 |", "| 8 |", 1)])
+def test_the_original_table_is_the_drafts(original: str) -> None:
+    assert "the original findings table is not the draft's" in report_problems(
+        with_tables(original, table(3))
+    )
+
+
+def test_a_paper_without_a_doi_is_known_by_its_title() -> None:
+    extra = table_row(4, doi="none", title="One")
+    text = draft(extra_row=extra)
+    same = with_tables(table(3, extra), table(3, extra))
+    other = with_tables(table(3, extra), table(3, extra.replace("One", "Two")))
+    assert check_scout.check_report(same, text, claims_for(3))[1] == []
+    problems = "\n".join(check_scout.check_report(other, text, claims_for(3))[1])
+    assert "row 4 of the corrected table is about another paper" in problems
+
+
+def _with_status(category: str, status: str) -> list[dict]:
+    """Return verdicts that all pass, but for one on row 2."""
+    return [
+        verdict(of, status if (of["doi"], of["category"]) == ("10.1234/P2", category) else "pass")
+        for of in claims_for(3)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("category", "old", "new"),
+    [
+        ("authors", "Ash & Birch (2020)", "Cole et al. (2020)"),
+        ("year", "Ash & Birch (2020)", "Ash & Birch (2021)"),
+        ("title", "A \\| B", "C"),
+        ("citation_count", "| 7 |", "| 1,234 |"),
+    ],
+)
+def test_the_corrected_table_does_what_the_verdicts_say(category: str, old: str, new: str) -> None:
+    """A failed value is changed, and only a failed one: that table is what the user reads."""
+    fixed = TABLE_HEAD + table_row(1) + table_row(2).replace(old, new) + table_row(3)
+    failed = _with_status(category, "fail")
+    assert report_problems(with_tables(table(3), fixed, failed)) == ""
+    assert f"row 2 still shows the {category} that failed" in report_problems(
+        with_tables(table(3), table(3), failed)
+    )
+    for status in ("pass", "unverifiable"):
+        text = with_tables(table(3), fixed, _with_status(category, status))
+        assert f"row 2 shows another {category} than the one that was" in report_problems(text)
+    for shown in (table(3), fixed):
+        text = with_tables(table(3), shown, _with_status(category, "partial"))
+        assert report_problems(text) == ""
 
 
 def test_a_reworded_section_is_mentioned_but_does_not_fail(tmp_path: Path, capsys) -> None:
@@ -273,6 +382,40 @@ def test_the_records_are_written_only_when_the_file_is_complete(tmp_path: Path) 
     status, written = _run_report(tmp_path, report())
     assert (status, len(written.splitlines())) == (0, 15)
     assert _run_report(tmp_path, report() + "\nmore\n") == (1, "")
+
+
+def test_a_claims_file_cut_short_does_not_decide_what_was_checked(tmp_path: Path, capsys) -> None:
+    """One claim left in the file, and one pass for it, used to be a PASS (GPT's review)."""
+    one = claim(1, "authors")
+    for name, text in (("draft.md", draft(1)), ("report.md", report(1, [verdict(one)]))):
+        (tmp_path / name).write_text(text)
+    (tmp_path / "claims.jsonl").write_text(json.dumps(one) + "\n")
+    names = ("report.md", "draft.md", "claims.jsonl", "corrections.jsonl")
+    status = check_scout.main(["check_scout.py", "report", *(str(tmp_path / n) for n in names)])
+    error = capsys.readouterr().err
+    assert (status, (tmp_path / "corrections.jsonl").read_text()) == (1, "")
+    assert "10.1234-p1-year has no verdict" in error
+    assert "doesn't hold the draft's claims" in error
+
+
+def test_a_claims_file_from_another_draft_is_refused(tmp_path: Path, capsys) -> None:
+    assert _run_draft(tmp_path, draft(2))[0] == 0
+    (tmp_path / "draft.md").write_text(draft(3))
+    (tmp_path / "report.md").write_text(report(3))
+    names = ("report.md", "draft.md", "claims.jsonl", "corrections.jsonl")
+    assert check_scout.main(["check_scout.py", "report", *(str(tmp_path / n) for n in names)]) == 1
+    assert "doesn't hold the draft's claims" in capsys.readouterr().err
+
+
+def test_an_empty_claims_file_is_not_a_legacy_draft(tmp_path: Path, capsys) -> None:
+    """Only a draft without the block is one."""
+    (tmp_path / "draft.md").write_text(draft())
+    legacy = report(verdicts=[{"claim_id": "_legacy", "status": "unverifiable"}])
+    (tmp_path / "report.md").write_text(legacy)
+    (tmp_path / "claims.jsonl").write_text("")
+    names = ("report.md", "draft.md", "claims.jsonl", "corrections.jsonl")
+    assert check_scout.main(["check_scout.py", "report", *(str(tmp_path / n) for n in names)]) == 1
+    assert "has no verdict" in capsys.readouterr().err
 
 
 def test_a_draft_from_before_the_block_is_told_apart(tmp_path: Path, capsys) -> None:

@@ -6,7 +6,9 @@ using mocked HTTP responses. Does not hit real APIs.
 """
 
 import base64
+import itertools
 import json
+import subprocess
 import sys
 import urllib.parse
 from pathlib import Path
@@ -19,6 +21,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
 import lit_search  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _own_state_folder(monkeypatch, tmp_path):
+    """Keep the time of the last request out of the user's own state folder."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
 
 
 @pytest.fixture(autouse=True)
@@ -1546,6 +1554,21 @@ class TestLargeLimitsReachOpenAlex:
         assert (len(works), get.call_count) == (200, 2)
         assert "may be incomplete" in caplog.text
 
+    @pytest.mark.usefixtures("with_openalex_key")
+    def test_a_result_repeated_under_the_cursor_counts_once(self, caplog):
+        """The same holds with a key: `openalex-cited-by` returns this list as it is."""
+        first = [_openalex_item(f"o{i}", with_doi=False) for i in range(200)]
+        second = [first[199], *(_openalex_item(f"p{i}", with_doi=False) for i in range(99))]
+        pages = [
+            {"results": first, "meta": {"next_cursor": "a"}},
+            {"results": second, "meta": {"next_cursor": "b"}},
+            {"results": second, "meta": {"next_cursor": "c"}},
+        ]
+        with patch.object(lit_search, "_safe_get", side_effect=pages), caplog.at_level("WARNING"):
+            works = lit_search._openalex_paginate(MagicMock(), "http://test/works", {}, 300)
+        assert len(works) == len({work["id"] for work in works}) == 299
+        assert "may be incomplete" in caplog.text
+
     def test_a_failed_page_keeps_the_pages_before_it(self):
         """The first page's results survive the second one failing."""
         first = {"results": [_openalex_item(f"o{i}") for i in range(200)], "meta": {}}
@@ -1779,6 +1802,75 @@ class TestPerHostPacing:
         lit_search._safe_get(client, f"https://{lit_search.OPENALEX_HOST}/works/1", "openalex")
 
         assert no_real_sleep == [], no_real_sleep
+
+
+class TestPacingBetweenProcesses:
+    """
+    Semantic Scholar's limit is on the key, and an agent runs this script once a paper.
+
+    Each run used to start its own clock, so the floor held within a run and
+    not between two.
+    """
+
+    HOST = lit_search.S2_HOST
+
+    def _last(self, tmp_path: Path) -> Path:
+        """Return the file that holds the time of the last request."""
+        return tmp_path / "state" / "lit-search" / f"{self.HOST}.last"
+
+    def test_a_new_process_waits_for_the_last_ones_request(
+        self, tmp_path, monkeypatch, no_real_sleep, reset_pacing
+    ):
+        """A fresh start knows of a request that another process sent 0.4 seconds ago."""
+        monkeypatch.setattr(lit_search.time, "time", lambda: 5000.0)
+        self._last(tmp_path).parent.mkdir(parents=True)
+        self._last(tmp_path).write_text("4999.600")
+        lit_search._pace_host(self.HOST)
+        assert no_real_sleep == [pytest.approx(lit_search.HOST_MIN_INTERVAL[self.HOST] - 0.4)]
+        assert self._last(tmp_path).read_text() == "5000.000"
+
+    @pytest.mark.parametrize("last", ["", "4000.0", "9999.0", "not a time"])
+    def test_no_wait_without_a_recent_request(
+        self, last, tmp_path, monkeypatch, no_real_sleep, reset_pacing
+    ):
+        """Including a time in the future, which only means that the clock was set back."""
+        monkeypatch.setattr(lit_search.time, "time", lambda: 5000.0)
+        self._last(tmp_path).parent.mkdir(parents=True)
+        self._last(tmp_path).write_text(last)
+        lit_search._pace_host(self.HOST)
+        assert no_real_sleep == []
+
+    def test_an_unusable_folder_leaves_this_process_paced(
+        self, tmp_path, monkeypatch, no_real_sleep, reset_pacing
+    ):
+        (tmp_path / "state").write_text("a file where the folder should be")
+        monkeypatch.setattr(lit_search.time, "monotonic", lambda: 1000.0)
+        lit_search._pace_host(self.HOST)
+        lit_search._pace_host(self.HOST)
+        assert no_real_sleep == [pytest.approx(lit_search.HOST_MIN_INTERVAL[self.HOST])]
+
+    def test_other_hosts_keep_to_themselves(self, tmp_path, no_real_sleep, reset_pacing):
+        """CrossRef's and OpenAlex's floors are for politeness, and need no file."""
+        lit_search._pace_host(lit_search.CROSSREF_HOST)
+        assert not (tmp_path / "state").exists()
+
+    def test_processes_that_start_together_go_one_at_a_time(self, tmp_path):
+        """Four real processes, a floor of 0.2 seconds, and no two closer than that."""
+        script = (
+            "import sys, time; sys.path.insert(0, sys.argv[1]); import lit_search\n"
+            "for _ in range(2):\n"
+            "    assert lit_search._wait_for_turn('a-host', 0.2); print(time.time(), flush=True)"
+        )
+        folder = str(Path(lit_search.__file__).parent)
+        running = [
+            subprocess.Popen(
+                [sys.executable, "-c", script, folder], stdout=subprocess.PIPE, text=True
+            )
+            for _ in range(4)
+        ]
+        times = sorted(float(t) for p in running for t in p.communicate(timeout=30)[0].split())
+        assert len(times) == 8
+        assert min(b - a for a, b in itertools.pairwise(times)) > 0.19
 
 
 class TestRetryAfterAndBackoff:

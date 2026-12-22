@@ -145,7 +145,9 @@ Compare them with the row's claims. A claim **passes** if:
   differently, and `citation_count` depends on which of them answered, so a
   difference from that one alone is not an error. A source's zero agrees
   only with a claim of 5 or fewer: an index often holds 0 for a paper that it
-  has barely covered. Where none agrees, measure from the nearest. Give the
+  has barely covered. Where `citation_counts` is empty, no source gave a
+  count, and the claim is `unverifiable`, by whatever route the record came.
+  Where no count agrees, measure from the nearest. Give the
   source and its count in `source_method`. Where the only
   record is the doi.org one, and no other source gives a count,
   the Cites claim is `unverifiable` ("no source holds a citation count"),
@@ -290,7 +292,7 @@ for each claim, and the PARTIAL band sits between PASS and FAIL:
 | `authors` | The first author's family name, the author count, and every named later author's family name all match, in order; minor formatting variation is fine | Only the rendering style differs ("Smith & Jones" or "Smith and Jones"), with the first author, count, and all named authors otherwise correct | A wrong first-author family name, **OR** a count mismatch, **OR** any named later author wrong or out of order |
 | `year` | Exact match | Within one year (CrossRef sometimes gives the publication date and sometimes the first-online date) | More than one year out |
 | `title` | Approximate match (capitalisation, punctuation, and a leading "The" may vary) | The same paper, with markedly different wording, such as a subtitle present in one and absent in the other | A different paper |
-| `citation_count` | Within 10% or 20 (whichever is larger) of any one source's count | Within 25% or 50, but outside the PASS band | Further out from every source's count: a different paper, or a stale fetch |
+| `citation_count` | Within 10% or 20 (whichever is larger) of any one source's count above zero. A source's zero passes a claim of 5 or fewer | Within 25% or 50 of a count above zero, but outside the PASS band. A claim of 6 to 20, where every source says zero | Further out from every source's count: a different paper, or a stale fetch |
 | `doi_resolves` | `lit-search doi-exists` returns `resolves`, and a record you have read from `lit-search metadata`, the registering agency's public metadata service (including DataCite), or the authoritative arXiv record has a DOI and bibliographic identity that match the expected work | (No PARTIAL: the check is binary) | `lit-search doi-exists` returns `not_found` for this DOI, or the record at the DOI is a different paper. `registered_no_url`, a lookup that didn't complete, and a missing CrossRef, Semantic Scholar, or OpenAlex record are `unverifiable`, never FAIL |
 
 **Why count and later-author mismatches must be FAIL, not PARTIAL.** The
@@ -663,8 +665,9 @@ long message reaches the command with its middle missing.
   unchanged from the draft with a script (`sed` or Python), not by retyping
   them.
 - Before you return, check the file: every section of the output format is
-  there, the corrected table has every row, each claim has exactly one
-  verdict, and the last line is `<!-- END corrections.jsonl -->`. The command
+  there; the original table is the draft's; the corrected table has the same
+  papers under the same numbers, with each failed value changed and no other;
+  each claim has exactly one verdict; and the last line is `<!-- END corrections.jsonl -->`. The command
   checks the same things, and sends an incomplete file back.
 - Keep any working files in a folder of your own, made with `mktemp -d`.
 

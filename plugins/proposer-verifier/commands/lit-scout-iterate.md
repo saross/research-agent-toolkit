@@ -417,7 +417,10 @@ No entry for: [the DOIs, or "none"])
 - **INCOMPLETE**: "**⚠ RUN STOPPED: AN AGENT'S FILE IS INCOMPLETE.** The
   [draft or report] of iteration {N} failed its check twice. What is there is
   kept in `${ITERATE_ROOT}/iter-{N}/`. The check said: [its lines]. Nothing in
-  that iteration counts as verified."
+  that iteration counts as verified." Then give the last iteration that was
+  complete, if there was one, with its verdict and its report. Leave out every
+  part of the template that has nothing behind it, and list only files that
+  exist.
 - **LEGACY_PROPOSER**: "**⚠ CLOSED LOOP NOT POSSIBLE.** The proposer's draft
   did not contain a machine-readable `claims.jsonl` block. Returning the
   single-round verifier output without iteration."
@@ -489,7 +492,8 @@ library. Tell the user what happened and leave the decision to them.
 ### BibTeX
 
 Run this after the final iteration, whatever the status, because the
-corrected table is still useful. Take the DOIs from the `doi` field of the
+corrected table is still useful. For `INCOMPLETE`, use the last complete
+iteration, and skip this step if there was none. Take the DOIs from the `doi` field of the
 final claims, not from the `claim_id` slug, which can't be reversed for
 DOIs with hyphens or several slashes:
 

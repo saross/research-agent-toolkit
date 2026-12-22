@@ -185,9 +185,11 @@ or in the folder that the option `runs_dir` names (a full path). Nothing deletes
 out old ones when you like. Before version 0.5.0 these files went under `/tmp`, which many
 systems empty at a restart.
 
-Each file is checked for completeness before anything relies on it: every section present, five
-claims for each paper that has a DOI, and exactly one verdict on every claim. The one thing the
-check can't see is a paper that the scout found and then left out of its draft.
+Each file is checked before anything relies on it: every section present; five claims for each paper
+that has a DOI, saying what the table shows; exactly one verdict on every claim; and a corrected
+table that lists the same papers, with the failed values changed and no others. The check can't see
+a paper that the scout found and then left out of its draft, and it doesn't judge the narrative
+sections.
 
 ### Optional: keep a verification log
 

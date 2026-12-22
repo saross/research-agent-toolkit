@@ -43,6 +43,7 @@ import time
 import unicodedata
 import urllib.parse
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import bibtexparser
@@ -50,6 +51,11 @@ import httpx
 from bibtexparser.bibdatabase import BibDatabase
 from bibtexparser.bparser import BibTexParser
 from bibtexparser.bwriter import BibTexWriter
+
+try:
+    import fcntl
+except ImportError:  # Windows has no such locks; see `_wait_for_turn`
+    fcntl = None
 
 # ============================================================================
 # Configuration
@@ -232,6 +238,9 @@ HOST_MIN_INTERVAL: dict[str, float] = {
     CROSSREF_HOST: _env_float("LIT_SEARCH_CROSSREF_MIN_INTERVAL", 0.2),
     OPENALEX_HOST: _env_float("LIT_SEARCH_OPENALEX_MIN_INTERVAL", 0.1),
 }
+# Hosts whose limit is on the account, not the connection. Semantic Scholar
+# allows a new key 1 request a second in all, however many processes use it.
+SHARED_PACE_HOSTS = frozenset({S2_HOST})
 # Floor applied to any host not listed above.
 DEFAULT_MIN_INTERVAL = _env_float("LIT_SEARCH_DEFAULT_MIN_INTERVAL", 0.2)
 
@@ -454,6 +463,54 @@ def _with_openalex_key(host: str, params: dict | None) -> dict | None:
     return merged
 
 
+def _turn_folder() -> Path:
+    """Return the folder where processes leave each other the time of the last request."""
+    base = Path(os.environ.get("XDG_STATE_HOME") or "")
+    if not base.is_absolute():
+        base = Path.home() / ".local" / "state"
+    return base / "lit-search"
+
+
+def _wait_for_turn(host: str, interval: float) -> bool:
+    """
+    Wait until `interval` seconds after the last request that any process sent to `host`.
+
+    The time of that request is kept in a file. A process holds the file's
+    lock while it waits, so the ones behind it queue and go one at a time.
+
+    Args:
+        host: the host about to be asked.
+        interval: the least number of seconds between two requests.
+
+    Returns:
+        True once it is this process's turn. False when the file can't be
+        used (no locks on this system, or a folder that can't be written):
+        the caller then paces this process alone.
+    """
+    if fcntl is None:
+        return False
+    try:
+        folder = _turn_folder()
+        folder.mkdir(parents=True, exist_ok=True)
+        with (folder / f"{host}.last").open("a+", encoding="ascii") as turn:
+            fcntl.flock(turn, fcntl.LOCK_EX)
+            turn.seek(0)
+            try:
+                since = time.time() - float(turn.read() or 0)
+            except ValueError:
+                since = interval  # not a time: start afresh
+            if 0 <= since < interval:  # a time in the future means the clock was set back
+                time.sleep(interval - since)
+            turn.seek(0)
+            turn.truncate()
+            turn.write(f"{time.time():.3f}")
+            turn.flush()
+    except OSError as error:
+        log.debug("pacing this process alone: %s", error)
+        return False
+    return True
+
+
 def _pace_host(host: str) -> None:
     """
     Enforce the minimum inter-request interval for `host`.
@@ -463,7 +520,13 @@ def _pace_host(host: str) -> None:
     Because the timestamp is keyed by host and stored at module scope, the
     floor applies across an entire batch (e.g. `bibtex` over many DOIs) and
     across every subcommand, not just within one call.
+
+    That covers one process. For the hosts in `SHARED_PACE_HOSTS` the floor
+    holds between processes too (`_wait_for_turn`): an agent runs this script
+    once for each paper, and two agents may run at the same time.
     """
+    if host in SHARED_PACE_HOSTS and _wait_for_turn(host, HOST_MIN_INTERVAL[host]):
+        return
     min_interval = HOST_MIN_INTERVAL.get(host, DEFAULT_MIN_INTERVAL)
     with _pace_lock:
         now = time.monotonic()
@@ -800,24 +863,36 @@ def _openalex_numbered_pages(
         params = {**base_params, "per_page": str(size), "page": str(number)}
         page = _safe_get(client, url, "openalex", params=params)
         results = (page or {}).get("results") or []
-        before = len(collected)
-        for work in results:
-            work_id = work.get("id")
-            if work_id and work_id in seen:
-                repeats += 1
-                continue
-            if work_id:
-                seen.add(work_id)
-            collected.append(work)
-        if len(results) < size or len(collected) == before:
+        fresh = _not_seen(results, seen)
+        collected.extend(fresh)
+        repeats += len(results) - len(fresh)
+        if len(results) < size or not fresh:
             break
         number += 1
+    _warn_of_repeats(repeats)
+    return collected[:limit]
+
+
+def _not_seen(works: list[dict], seen: set[str]) -> list[dict]:
+    """Return the works whose OpenAlex ID isn't in `seen`, and add their IDs to it."""
+    fresh = []
+    for work in works:
+        work_id = work.get("id")
+        if work_id and work_id in seen:
+            continue
+        if work_id:
+            seen.add(work_id)
+        fresh.append(work)
+    return fresh
+
+
+def _warn_of_repeats(repeats: int) -> None:
+    """Log that results came twice, since others may then not have come at all."""
     if repeats:
         log.warning(
             "OpenAlex gave %d result(s) again on a later page, so the list may be incomplete",
             repeats,
         )
-    return collected[:limit]
 
 
 def _openalex_paginate(
@@ -856,6 +931,8 @@ def _openalex_paginate(
         return _openalex_numbered_pages(client, url, base_params, limit)
 
     collected: list[dict] = []
+    seen: set[str] = set()
+    repeats = 0
     cursor: str | None = OPENALEX_INITIAL_CURSOR
     seen_cursors: set[str] = set()
 
@@ -873,9 +950,11 @@ def _openalex_paginate(
             break
 
         results = page.get("results") or []
-        if not results:
+        fresh = _not_seen(results, seen)
+        repeats += len(results) - len(fresh)
+        if not fresh:
             break
-        collected.extend(results)
+        collected.extend(fresh)
 
         # Defensive: detect a cursor that does not advance. The API
         # contract says `next_cursor` should differ from the cursor we
@@ -888,6 +967,7 @@ def _openalex_paginate(
         seen_cursors.add(cursor)
         cursor = next_cursor
 
+    _warn_of_repeats(repeats)
     return collected[:limit]
 
 

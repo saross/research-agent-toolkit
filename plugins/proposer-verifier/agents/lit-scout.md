@@ -45,7 +45,8 @@ claims block at the end is what the verifier needs whole.
 - A long draft can go in parts: write the first with the Write tool, and
   append the others in order with Bash.
 - Before you return, check the file: every section of the output contract
-  is there, each row that has a DOI has its five claims, and the last line is
+  is there, each row that has a DOI has its five claims and shows what they
+  say, and the last line is
   `<!-- END claims.jsonl -->`. The command checks the same things, and sends
   an incomplete file back.
 - Keep any working files (saved API responses, scripts, lists of DOIs) in a
