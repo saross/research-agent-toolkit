@@ -642,3 +642,21 @@ def test_version_agrees_and_includes_the_register() -> None:
     listing = json.loads(MARKETPLACE.read_text())
     entry = next(p for p in listing["plugins"] if p["name"] == "session-continuity")
     assert entry.get("version", version) == version
+
+
+def test_unanswered_how_to_work_questions_are_never_dropped() -> None:
+    """An unanswered how-to-work question is held, as a candidate note is, until answered.
+
+    Version 0.3.0 dropped such a question after a second handoff with no reply.
+    Silence is not a no, so neither the handoff nor the protocol may drop a
+    question the user has not answered. The fix arrived in 0.3.1.
+    """
+    handoff = _flat(PLUGIN / "commands" / "handoff.md")
+    protocol = _flat(PLUGIN / "reference" / "protocol.md")
+    for text in (handoff, protocol):
+        assert "Unanswered a second time, it is dropped" not in text
+        assert "dropped if that gets no answer" not in text
+        assert "is asked again at every handoff until the user answers" in text
+    assert "nothing is dropped without a no" in handoff
+    version = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())["version"]
+    assert tuple(int(n) for n in version.split(".")) >= (0, 3, 1)

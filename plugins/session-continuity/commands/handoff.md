@@ -126,8 +126,8 @@ who needs one block to copy.
      travels with the project. Where the answer is better placed in a command or skill the user
      maintains, say so, and propose the change there instead. A question the user has not
      answered stays under "Open how-to-work questions" in this session's continuity entry, with
-     the date it was first asked, and is asked once more at the next handoff. Unanswered a second
-     time, it is dropped. Silence changes nothing.
+     the date it was first asked, and is asked again at every handoff until the user answers. As
+     with candidate notes, no answer is not a no: nothing is dropped without a no.
    - **Questions and decisions:** each answer goes in the continuity entry, under "Decided", with
      who decided. An unanswered one stays under "Open questions".
 
