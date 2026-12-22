@@ -20,7 +20,7 @@ something isn't working for you, usually at a retro. Record each change in the l
 | workday_target_hours | — | — | Optional. Tracked hours a day you aim for, as an average |
 | count_weekends | no | no | Whether Saturday and Sunday count as days in focus |
 | standup_calendars | — | — | Optional. The calendars the stand-up may read, by name. None unless you list them |
-| standup_mail | — | — | Optional. The mail accounts the stand-up may read, by address. None unless you list them. See "Calendar and mail" in the plugin's README first |
+| standup_mail | — | — | Optional. The mail accounts the stand-up may read: a short name will do, such as "work mail". None unless you list them. See "Calendar and mail" in the plugin's README first |
 | use_git | yes | yes | Whether the task folder is a Git repository that the rituals commit to. Set by `init` |
 
 ## Conventions

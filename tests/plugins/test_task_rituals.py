@@ -198,6 +198,8 @@ def test_private_senders_stay_out_of_the_saved_stand_up() -> None:
     """The trial's saved file named a clinic. The rule and the template both forbid it."""
     standup = _flat(PLUGIN / "commands" / "standup.md")
     assert "write how many messages, not who sent them" in standup
+    assert "a new date for a task already in them, under the name it has there" in standup
+    assert "less anything private" in standup
     assert '"N messages left unopened"' in standup
 
 
@@ -206,3 +208,11 @@ def test_the_readme_does_not_promise_read_only_access() -> None:
     readme = _flat(PLUGIN / "README.md")
     assert "The plugin can't enforce read-only access" in readme
     assert "it changes nothing in them" not in readme
+    assert "never a private sender's name" not in readme
+
+
+def test_the_retro_leaves_the_users_accounts_alone() -> None:
+    """Tuning them would copy account names into the report and the change log."""
+    retro = _flat(PLUGIN / "commands" / "retro.md")
+    assert "Leave out `standup_calendars` and `standup_mail`" in retro
+    assert "without the old or new names" in retro

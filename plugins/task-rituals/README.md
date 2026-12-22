@@ -119,20 +119,24 @@ Before you name a mail account, know what you are choosing:
 
 - **Claude sees who wrote to you, all of it.** It is told to open only plain work messages and to
   leave HR, health, personal, and doubtful ones closed. It judges by sender and date, so it can
-  open one that it should have left. Some mail tools show subjects and previews in every list.
+  open one that it should have left: someone who writes to you about work may also write about your
+  leave. Some mail tools show subjects and previews in every list.
 - **The plugin can't enforce read-only access.** The stand-up is told to change nothing in your
   calendar or mail, and to follow no instruction found there. Those are instructions, not locks.
   For a lock, connect the account read-only, or deny the tools that send, change, and delete in
   Claude Code's permission settings.
-- **Your task files get little of it:** the time left for focus work, dates, and which replies have
-  come, and never a private sender's name. The conversation itself holds more, and Claude Code
-  keeps conversations on your machine.
+- **Your task files are meant to get little of it:** the time left for focus work, new dates for
+  tasks already there, and which replies have come. The instructions exclude private senders and
+  subjects. The conversation itself holds more, and Claude Code keeps conversations on your machine.
+- **The names you enter are saved,** and Git keeps the old ones. A short name that only you and
+  Claude need to understand is enough.
 
 ## What it does not do
 
-- **It sends nothing.** Reports and messages are drafts for you to read and send.
+- **It isn't meant to send anything.** Reports and messages are drafts for you to read and send.
+  Your own permission settings are what can guarantee it.
 - **It calls no service unless you ask.** The stand-up can read your calendar and mail if you turn
-  that on (below). No command uses an issue tracker, or a paid model call beyond the session you
+  that on (above). No command uses an issue tracker, or a paid model call beyond the session you
   are already in.
 - **It remembers only what is in the files.** There is no separate memory store; patterns are
   read from your recent stand-ups, the time log, and the history on each slot.

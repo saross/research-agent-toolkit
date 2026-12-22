@@ -112,6 +112,9 @@ then finished, so the threshold is doing its job.
 - Propose a change only on evidence from the period. Keeping a value is a valid conclusion.
 - Prefer small steps to large swings: stability is worth something.
 - A parameter the user worked around more than once is evidence that it needs changing.
+- Leave out `standup_calendars` and `standup_mail`. They are the user's choice of what may be read,
+  not something to tune. If the user changes one, the Change log row says only that the selection
+  changed, without the old or new names.
 
 Put the proposals to the user **one at a time**: accept, change, or reject. For each accepted
 change, set the `Current` value in the Parameters table, add a Change log row (date, parameter,
