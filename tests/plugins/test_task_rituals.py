@@ -171,3 +171,48 @@ def test_templates_cover_the_layout() -> None:
     named = set(re.findall(r"^\| `([A-Za-z-]+\.md)` \|", layout, re.MULTILINE))
     present = {p.name for p in (PLUGIN / "templates").glob("*.md")}
     assert named and named == present
+
+
+def _flat(path: Path) -> str:
+    """Return a file's text with every run of white space as one space."""
+    return " ".join(path.read_text().split())
+
+
+def test_reading_calendar_and_mail_is_off_until_chosen() -> None:
+    """Both rows start empty, and the stand-up treats an empty or missing row as no.
+
+    A connected account isn't permission: it may have been connected for
+    something else, and it may hold messages from HR or a doctor.
+    """
+    system = (PLUGIN / "templates" / "SYSTEM.md").read_text()
+    standup = _flat(PLUGIN / "commands" / "standup.md")
+    for name in ("standup_calendars", "standup_mail"):
+        assert f"| {name} | — | — |" in system
+        assert f"`{name}`" in standup
+        assert f"`{name}`" in _flat(PLUGIN / "README.md")
+    assert "Where a row is missing, or holds nothing or a dash, don't read that one" in standup
+    assert "a connected account isn't permission" in standup
+
+
+def test_private_senders_stay_out_of_the_saved_stand_up() -> None:
+    """The trial's saved file named a clinic. The rule and the template both forbid it."""
+    standup = _flat(PLUGIN / "commands" / "standup.md")
+    assert "write how many messages, not who sent them" in standup
+    assert "a new date for a task already in them, under the name it has there" in standup
+    assert "less anything private" in standup
+    assert '"N messages left unopened"' in standup
+
+
+def test_the_readme_does_not_promise_read_only_access() -> None:
+    """Only instructions keep the stand-up from changing mail, and the README says so."""
+    readme = _flat(PLUGIN / "README.md")
+    assert "The plugin can't enforce read-only access" in readme
+    assert "it changes nothing in them" not in readme
+    assert "never a private sender's name" not in readme
+
+
+def test_the_retro_leaves_the_users_accounts_alone() -> None:
+    """Tuning them would copy account names into the report and the change log."""
+    retro = _flat(PLUGIN / "commands" / "retro.md")
+    assert "Leave out `standup_calendars` and `standup_mail`" in retro
+    assert "without the old or new names" in retro
