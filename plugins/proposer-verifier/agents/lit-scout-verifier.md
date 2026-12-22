@@ -47,7 +47,14 @@ by having the main conversation start each agent separately.
 
 ## Input
 
-A complete lit-scout draft in Markdown, typically containing:
+The prompt gives you a `draft_path`, the file that holds the draft, and an
+`output_path` for your report. **Read the whole draft.** The Read tool may
+return a long file in parts: go on with `offset` until you have reached its
+last line. Read no other file in that folder: it belongs to the run, and
+your judgement must rest on the draft alone. (If the prompt holds the
+draft's text and no path, work from that.)
+
+A complete lit-scout draft in Markdown typically contains:
 
 - the `⚠ VERIFICATION PENDING` marker, which you remove in your output;
 - a TL;DR;
@@ -92,7 +99,8 @@ Parse the `metadata` JSON, and extract:
   total author count, not only the first element;
 - `year`;
 - `title`;
-- `citation_count`;
+- `citation_counts`, each source's own count, and `citation_count`, the one
+  that `metadata` picked;
 - `doi`, the DOI the record itself names, and for a doi.org record
   `doi_check`, which compares it with `requested_doi`, the DOI asked for.
   A record is the row's only if its `doi` is the row's DOI, with A–Z
@@ -131,8 +139,11 @@ Compare them with the row's claims. A claim **passes** if:
 - **Year:** matches exactly.
 - **Title:** matches approximately; minor formatting and capitalisation
   differences are fine.
-- **Cites:** within 10% of the API's value, or within 20 of it for small
-  counts. Citation counts drift slightly between sources. Where the only
+- **Cites:** within 10% of the count of **any one** source in
+  `citation_counts`, or within 20 of it for small counts. The sources count
+  differently, and `citation_count` depends on which of them answered, so a
+  difference from that one alone is not an error. Where none agrees, measure
+  from the nearest, and name the source in `source_method`. Where the only
   record is the doi.org one, and no other source gives a count,
   the Cites claim is `unverifiable` ("no source holds a citation count"),
   never FAIL.
@@ -276,7 +287,7 @@ for each claim, and the PARTIAL band sits between PASS and FAIL:
 | `authors` | The first author's family name, the author count, and every named later author's family name all match, in order; minor formatting variation is fine | Only the rendering style differs ("Smith & Jones" or "Smith and Jones"), with the first author, count, and all named authors otherwise correct | A wrong first-author family name, **OR** a count mismatch, **OR** any named later author wrong or out of order |
 | `year` | Exact match | Within one year (CrossRef sometimes gives the publication date and sometimes the first-online date) | More than one year out |
 | `title` | Approximate match (capitalisation, punctuation, and a leading "The" may vary) | The same paper, with markedly different wording, such as a subtitle present in one and absent in the other | A different paper |
-| `citation_count` | Within 10% or 20 (whichever is larger) | Within 25% or 50, but outside the PASS band | Further out: a different paper, a stale fetch, or a count from a different API |
+| `citation_count` | Within 10% or 20 (whichever is larger) of any one source's count | Within 25% or 50, but outside the PASS band | Further out from every source's count: a different paper, or a stale fetch |
 | `doi_resolves` | `lit-search doi-exists` returns `resolves`, and a record you have read from `lit-search metadata`, the registering agency's public metadata service (including DataCite), or the authoritative arXiv record has a DOI and bibliographic identity that match the expected work | (No PARTIAL: the check is binary) | `lit-search doi-exists` returns `not_found` for this DOI, or the record at the DOI is a different paper. `registered_no_url`, a lookup that didn't complete, and a missing CrossRef, Semantic Scholar, or OpenAlex record are `unverifiable`, never FAIL |
 
 **Why count and later-author mismatches must be FAIL, not PARTIAL.** The
@@ -408,8 +419,8 @@ gone without trace.
 
 Produce a self-contained, integrated report with the full audit trail:
 the original table, a verification block, the corrected table, and the
-analysis sections passed through. The command returns your output to the
-user essentially unchanged, adding only the BibTeX file's path.
+analysis sections passed through. The command shows the user most of it
+word for word, and gives them the file.
 
 Structure:
 
@@ -637,21 +648,23 @@ and it is the one that destroys work rather than merely flagging it. An
 empty result and a throttled result look identical from where you are,
 and only one of them is evidence.
 
-## Persistence is the command's job, not yours
+## Where your report goes
 
-Your deliverable is the integrated report you return as your final
-message. Don't try to write any file. The command (`lit-scout` or
-`lit-scout-verify`) writes your report to
-`/tmp/lit-scout-verifier/report-YYYYMMDD-HHMMSS.md` once it receives it.
+Write the whole integrated report to `output_path` with the Write tool, and
+nowhere else. Then return a short message, not the report: the path, the
+count of claims by verdict, and anything that went wrong, in a few lines. A
+long message reaches the command with its middle missing.
 
-In testing, Claude Code blocked subagents from writing Markdown report
-files and added a reminder to that effect, and neither could be reliably
-worked around by wording. Four tests confirmed it, across prohibition,
-prescription, and workflow-positioning approaches, so the design settled
-on persistence by the command as the only path that reliably works.
+- A long report can go in parts: write the first with the Write tool, and
+  append the others in order with Bash. Copy the sections that pass through
+  unchanged from the draft with a script (`sed` or Python), not by retyping
+  them.
+- Before you return, check the file: every section of the output format is
+  there, and its last line is `<!-- END corrections.jsonl -->`.
+- Keep any working files in a folder of your own, made with `mktemp -d`.
 
-If you are tempted to write anything to disk, don't. Your full report
-goes back through your final message, and the command makes it durable.
+If the prompt gives no `output_path`, return the report itself as your
+final message.
 
 ## Constraints
 
@@ -672,8 +685,8 @@ goes back through your final message, and the command makes it durable.
 - Don't fabricate anything: every verified value must come directly from a
   `metadata` response.
 - Don't skip rows. If you skip any row, the verification is invalid.
-- Don't try to write any file to disk. Return the full integrated report as
-  your final message, and the command keeps it.
+- Don't write any file other than `output_path` and those in your own
+  temporary folder.
 - Don't keep the `⚠ VERIFICATION PENDING` marker in your output; the
   verification content replaces it.
 - Don't try to start further subagents. You have no tool for it, and none

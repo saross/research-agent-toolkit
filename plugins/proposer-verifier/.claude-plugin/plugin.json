@@ -1,7 +1,7 @@
 {
   "name": "proposer-verifier",
   "displayName": "Proposer-verifier",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Proposer and verifier agent pairs for research: literature scouting with citation chaining, prior-art discovery, and dataset profiling, each checked by an independent adversarial verifier.",
   "author": { "name": "Shawn Ross", "url": "https://github.com/saross" },
   "repository": "https://github.com/saross/research-agent-toolkit",
@@ -17,6 +17,11 @@
       "type": "string",
       "title": "Library import command",
       "description": "Optional. A command that takes a finished lit-scout-iterate run folder as its one argument, imports the papers listed in its verified-claims.jsonl into your reference library, and prints a Markdown summary. Leave empty to skip the import."
+    },
+    "runs_dir": {
+      "type": "string",
+      "title": "Folder for literature scout runs",
+      "description": "Optional. Full path of the folder where each literature scout run keeps its files: the draft, the verified report, and the BibTeX file. Leave empty to use ~/.local/share/proposer-verifier/runs."
     },
     "verification_log_command": {
       "type": "string",

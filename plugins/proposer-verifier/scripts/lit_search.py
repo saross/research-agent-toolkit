@@ -1468,7 +1468,9 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
     Fetch full metadata for a single paper by DOI.
 
     Tries CrossRef first, then Semantic Scholar, then OpenAlex, and merges
-    their results to produce the most complete record. When none of the
+    their results to produce the most complete record. The sources count
+    citations differently, so `citation_counts` gives each one's own count;
+    `citation_count` is the first that isn't zero. When none of the
     three holds a record, a CSL-JSON record is read through doi.org's
     content negotiation (`_agency_record`), with `source` and `sources`
     naming that route as `DOI_CSL_SOURCE`, `record_url` the address that
@@ -1536,6 +1538,9 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
             if value and not merged.get(key):
                 merged[key] = value
     merged["sources"] = [r["source"] for r in results]
+    merged["citation_counts"] = {
+        r["source"]: r["citation_count"] for r in results if r.get("citation_count") is not None
+    }
     return merged
 
 

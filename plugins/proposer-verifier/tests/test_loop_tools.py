@@ -10,6 +10,8 @@ extraction against indentation and missing blocks.
 """
 
 import json
+import re
+import stat
 import sys
 from pathlib import Path
 
@@ -305,3 +307,84 @@ def test_the_data_profile_loop_never_passes_on_a_verdict_short_of_pass() -> None
         text = verdict("c1", "pass") + "\n" + verdict("c2", status) + "\n"
         assert loop_tools.count_verdicts(text, "data-profile")["VERDICT"] != "PASS"
     assert loop_tools.count_verdicts(verdict("c1", "pass"), "data-profile")["VERDICT"] == "PASS"
+
+
+# ---------------------------------------------------------------------------
+# new-run
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def data_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point the default place for run folders at a folder of the test's own."""
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    return tmp_path / "data"
+
+
+def _new_run(capsys: pytest.CaptureFixture[str], *arguments: str) -> tuple[int, str, str]:
+    """Run the tool; return its exit status, standard output, and standard error."""
+    status = loop_tools.main(["loop_tools.py", "new-run", *arguments])
+    captured = capsys.readouterr()
+    return status, captured.out.strip(), captured.err
+
+
+@pytest.mark.parametrize("unset", ["", "   ", "${user_config.runs_dir}"])
+def test_an_unset_option_gives_the_default_folder(
+    unset: str, data_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Empty, blank, or left as Claude Code's placeholder: all three mean "not set"."""
+    status, printed, _ = _new_run(capsys, "lit-scout", unset)
+    folder = Path(printed)
+    assert status == 0
+    assert folder.parent == data_home / "proposer-verifier" / "runs"
+    assert re.fullmatch(r"lit-scout-\d{8}-\d{6}-\w+", folder.name)
+    assert folder.is_dir()
+
+
+def test_a_run_folder_is_private(data_home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """A query can say what someone is working on, so only the user may read it."""
+    _, printed, _ = _new_run(capsys, "lit-scout", "")
+    assert stat.S_IMODE(Path(printed).stat().st_mode) == 0o700
+
+
+def test_two_runs_in_the_same_second_get_two_folders(
+    data_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Scouts started together must not share a folder: one overwrote another's files."""
+    names = {_new_run(capsys, "lit-scout", "")[1] for _ in range(5)}
+    assert len(names) == 5
+
+
+def test_the_users_folder_is_used_and_its_tilde_expanded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    status, printed, _ = _new_run(capsys, "lit-scout-iterate", "~/my runs")
+    assert status == 0
+    assert Path(printed).parent == tmp_path / "my runs"
+
+
+@pytest.mark.parametrize("folder", ["runs", "./runs", "../runs"])
+def test_a_relative_folder_is_refused(folder: str, capsys: pytest.CaptureFixture[str]) -> None:
+    """It would depend on where the session happened to be."""
+    status, printed, error = _new_run(capsys, "lit-scout", folder)
+    assert (status, printed) == (1, "")
+    assert "full path" in error
+
+
+def test_a_folder_that_cannot_be_made_is_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "a-file").write_text("")
+    status, printed, error = _new_run(capsys, "lit-scout", str(tmp_path / "a-file" / "runs"))
+    assert (status, printed) == (1, "")
+    assert "loop_tools:" in error
+
+
+@pytest.mark.parametrize("name", ["", "../up", "a/b", "Two Words"])
+def test_a_run_name_that_is_not_plain_is_a_usage_error(
+    name: str, data_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    status, printed, _ = _new_run(capsys, name, "")
+    assert (status, printed) == (2, "")
+    assert not data_home.exists()

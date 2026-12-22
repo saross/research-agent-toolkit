@@ -346,6 +346,39 @@ class TestMetadata:
         mock_agency.assert_called_once_with("10.9999/nonexistent", client)
 
 
+class TestMetadataCitationCounts:
+    """
+    `metadata` gives each source's citation count, as well as the one it picked.
+
+    The sources count differently, and the one picked depends on which of them
+    answered. In real runs on 8 December 2026 a count changed between two
+    calls, which a verifier could take for an error in the row.
+    """
+
+    OPENALEX = {"id": "https://openalex.org/W1", "display_name": "A title", "cited_by_count": 41}
+
+    def _counts(self, *answers) -> tuple[int | None, dict]:
+        """Run `cmd_metadata` on CrossRef's, Semantic Scholar's, and OpenAlex's answers."""
+        with patch.object(lit_search, "_safe_get", side_effect=answers):
+            record = lit_search.cmd_metadata("10.1371/journal.pcbi.1009041", MagicMock())
+        return record["citation_count"], record["citation_counts"]
+
+    def test_every_sources_count_is_given(self):
+        picked, counts = self._counts(CROSSREF_WORK, S2_PAPER, self.OPENALEX)
+        assert picked == 37
+        assert counts == {"crossref": 37, "s2": 35, "openalex": 41}
+
+    def test_a_source_that_did_not_answer_is_left_out(self):
+        picked, counts = self._counts(None, None, self.OPENALEX)
+        assert picked == 41
+        assert counts == {"openalex": 41}
+
+    def test_a_count_of_zero_is_kept(self):
+        """Zero is an answer, unlike no answer."""
+        uncited = {**self.OPENALEX, "cited_by_count": 0}
+        assert self._counts(CROSSREF_WORK, None, uncited)[1] == {"crossref": 37, "openalex": 0}
+
+
 class TestReferences:
     """Tests for the references (backward chaining) subcommand."""
 

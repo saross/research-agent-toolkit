@@ -61,7 +61,8 @@ included, and drops the old install. Commands and agents are now `/proposer-veri
   their Python dependencies on first use.
 - The prior-art scout works best with the GitHub CLI, `gh`, signed in.
 - Optionally, set `LIT_SCOUT_MAILTO` to your own email address. Scholarly APIs give identified
-  callers higher rate limits.
+  callers higher rate limits. The literature scout also uses two free keys if they are set,
+  `OPENALEX_API_KEY` and `S2_API_KEY` (Semantic Scholar), which make long runs more complete.
 - `review-paper` needs Claude Code's Workflow tool (dynamic workflows, on paid plans; on Pro, turn
   it on in `/config`). Its mechanical pre-pass needs only Python 3, and uses `aspell` and
   `texcount` when they are installed. The Workflow tool loads a script only from a directory the
@@ -129,12 +130,16 @@ The run folder also holds `query.txt` (your query) and one `iter-N` folder per i
 highest-numbered holds the final `claims.jsonl`, `corrections.jsonl` (the verifier's verdict on
 each claim), and `report.md` (the verified report).
 
+**Time.** Each command is given 10 minutes. One that may need longer should stop itself before
+then, say what it finished, and be safe to run again by hand.
+
 **Failing clearly.** Both commands must exit with an error status when they couldn't do their
 job, and a check command must print a DOI only when it found exactly that DOI. A check that
 exits cleanly with no output means "nothing held", so a check that can't read your library and
 still exits cleanly hides every duplicate. On an error the scout reports the library as not
 checked and never marks a row `[HAVE]`. An import command can also finish with some items not
-imported; it should say which in its summary, which the report keeps in full. The plugin never
+imported; it should say which in its summary, which the report keeps in full, whether or not the
+command exits with an error. The plugin never
 runs an import a second time, since that could create duplicates: if one fails part-way, you
 decide what to do.
 
@@ -171,6 +176,14 @@ trust; this is not a sandbox. What your scripts print goes into the agent's cont
 report as text, and the agents are told to treat it as data, not instructions. An unset option
 needs Claude Code to leave its placeholder in the text or to fill it with nothing, which is how
 version 2.1.322 behaves; the agents treat either as "not set".
+
+### Where the literature scout keeps its files
+
+Every run has a folder of its own, which only you can read, with the query, the draft, the
+verified report, and the BibTeX file. The folders go in `~/.local/share/proposer-verifier/runs`,
+or in the folder that the option `runs_dir` names (a full path). Nothing deletes them, so clear
+out old ones when you like. Before version 0.5.0 these files went under `/tmp`, which many
+systems empty at a restart.
 
 ### Optional: keep a verification log
 
