@@ -30,6 +30,7 @@ No API keys required — uses free tiers and polite pool headers.
 import argparse
 import base64
 import email.utils
+import itertools
 import json
 import logging
 import os
@@ -774,12 +775,19 @@ def _openalex_numbered_pages(
         base_params: the query, without paging parameters.
         limit: the most results to return; must be positive.
 
+    Results that tie can change places between two requests, so one may
+    come twice, and another not at all. A repeat is counted once, by its
+    OpenAlex ID, since a work may have no DOI; the log says that the list may
+    be incomplete. A page that adds nothing new ends the search.
+
     Returns:
         The results in OpenAlex's order. After a failed page (logged by
         `_safe_get`), those of the pages before it.
     """
     size = min(limit, OPENALEX_PER_PAGE_MAX)
     collected: list[dict] = []
+    seen: set[str] = set()
+    repeats = 0
     number = 1
     while len(collected) < limit:
         if number * size > OPENALEX_NUMBERED_RESULTS_MAX:
@@ -792,10 +800,23 @@ def _openalex_numbered_pages(
         params = {**base_params, "per_page": str(size), "page": str(number)}
         page = _safe_get(client, url, "openalex", params=params)
         results = (page or {}).get("results") or []
-        collected.extend(results)
-        if len(results) < size:
+        before = len(collected)
+        for work in results:
+            work_id = work.get("id")
+            if work_id and work_id in seen:
+                repeats += 1
+                continue
+            if work_id:
+                seen.add(work_id)
+            collected.append(work)
+        if len(results) < size or len(collected) == before:
             break
         number += 1
+    if repeats:
+        log.warning(
+            "OpenAlex gave %d result(s) again on a later page, so the list may be incomplete",
+            repeats,
+        )
     return collected[:limit]
 
 
@@ -1324,9 +1345,11 @@ def _combine_sources(source_lists: list[list[dict]], limit: int, what: str) -> l
     Combine several sources' lists into one of at most `limit` records.
 
     The lists are combined by reciprocal rank fusion: each record scores
-    1 / (RANK_FUSION_K + rank) in every list that holds it, and the records
-    are put in order of their total. So a record that several sources found
-    comes first, and the rest are taken in turn, one from each source.
+    1 / (RANK_FUSION_K + rank) in every list that holds it. The records are
+    ordered by the sum, ties by best rank and then by source. That favours a
+    record that several sources ranked well, and mixes the rest. It doesn't
+    promise every source a place: at a limit of 1, the first source wins a
+    tie. Use it for ranked lists only (`_take_in_turn` is for the others).
 
     Until 0.4.1 one source's records were appended after another's and the
     list was cut at `limit`. A full first list therefore pushed out every
@@ -1359,15 +1382,35 @@ def _combine_sources(source_lists: list[list[dict]], limit: int, what: str) -> l
             combined[key] = (score, best, record)
 
     ordered = sorted(combined.values(), key=lambda entry: (-entry[0], entry[1]))
-    merged = [record for _, _, record in ordered]
-    if len(merged) > limit:
-        log.info(
-            "kept %d of %d %s found; raise --limit to see the rest",
-            limit,
-            len(merged),
-            what,
-        )
-    return merged[:limit]
+    return _cut([record for _, _, record in ordered], limit, what)
+
+
+def _take_in_turn(source_lists: list[list[dict]], limit: int, what: str) -> list[dict]:
+    """
+    Combine lists that have no ranking into one of at most `limit` records.
+
+    One record is taken from each source in turn. A record that several
+    sources hold is taken where it first comes up, with every source's fields
+    merged into it. When the list is cut, what is left is a sample of what
+    the sources hold, not the best of it.
+
+    Args:
+        source_lists: one list per source.
+        limit: the most records to return.
+        what: what the records are, in the plural, for the log line.
+
+    Returns:
+        The merged records.
+    """
+    turns = itertools.zip_longest(*source_lists)
+    return _cut(_deduplicate([paper for turn in turns for paper in turn if paper]), limit, what)
+
+
+def _cut(papers: list[dict], limit: int, what: str) -> list[dict]:
+    """Return the first `limit` papers, and log how many there were if that leaves any out."""
+    if len(papers) > limit:
+        log.info("kept %d of %d %s found; raise --limit to see the rest", limit, len(papers), what)
+    return papers[:limit]
 
 
 # ============================================================================
@@ -1557,9 +1600,10 @@ def cmd_references(
     """
     Get the reference list (backward chaining) for a paper.
 
-    Asks CrossRef, Semantic Scholar, and OpenAlex, and combines what they
-    hold into at most `limit` records (`_combine_sources`), so the order is
-    not the paper's own.
+    Asks CrossRef, Semantic Scholar, and OpenAlex, and takes from each in
+    turn, up to `limit` records (`_take_in_turn`). The order is not the
+    paper's own, and says nothing about importance: a list cut at the limit
+    is a sample.
     """
     crossref_papers: list[dict] = []
     s2_papers: list[dict] = []
@@ -1644,6 +1688,9 @@ def cmd_references(
                         limit=len(batch),
                     )
                 )
+            # Back in the order asked for: OpenAlex answers a batch in its own.
+            asked = {work_id: place for place, work_id in enumerate(ref_ids)}
+            results.sort(key=lambda work: asked.get(work.get("id"), len(asked)))
             for work in results:
                 openalex_papers.append(_normalise_openalex(work))
             log.info(
@@ -1653,7 +1700,7 @@ def cmd_references(
                 len(all_ref_ids),
             )
 
-    return _combine_sources([crossref_papers, s2_papers, openalex_papers], limit, "references")
+    return _take_in_turn([crossref_papers, s2_papers, openalex_papers], limit, "references")
 
 
 # ============================================================================
@@ -1747,8 +1794,8 @@ def cmd_search(
     Search for papers by keyword/title across multiple sources.
 
     Asks CrossRef and OpenAlex for `limit` results each, and combines them
-    into at most `limit` (`_combine_sources`): papers that both found come
-    first, then the rest in turn, one from each.
+    into at most `limit`, ordered by the sum of their rank scores
+    (`_combine_sources`).
     """
     crossref_papers: list[dict] = []
     openalex_papers: list[dict] = []
@@ -2396,6 +2443,17 @@ def _parse_year(value: Any) -> int | None:
 # ============================================================================
 
 
+def _limit(text: str) -> int:
+    """Read a `--limit` value, which must be a whole number of at least 1."""
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be a whole number of at least 1, not {text!r}")
+    return value
+
+
 def main() -> None:
     """Parse arguments and dispatch to the appropriate subcommand."""
     parser = argparse.ArgumentParser(
@@ -2413,7 +2471,7 @@ def main() -> None:
     p_refs.add_argument("doi", help="DOI to get references for")
     p_refs.add_argument(
         "--limit",
-        type=int,
+        type=_limit,
         default=DEFAULT_CITATION_LIMIT,
         help=f"Maximum results (default: {DEFAULT_CITATION_LIMIT})",
     )
@@ -2423,7 +2481,7 @@ def main() -> None:
     p_cites.add_argument("doi", help="DOI to get citations for")
     p_cites.add_argument(
         "--limit",
-        type=int,
+        type=_limit,
         default=DEFAULT_CITATION_LIMIT,
         help=f"Maximum results (default: {DEFAULT_CITATION_LIMIT})",
     )
@@ -2433,7 +2491,7 @@ def main() -> None:
     p_search.add_argument("query", help="Search query")
     p_search.add_argument(
         "--limit",
-        type=int,
+        type=_limit,
         default=DEFAULT_SEARCH_LIMIT,
         help=f"Maximum results (default: {DEFAULT_SEARCH_LIMIT})",
     )
@@ -2446,7 +2504,7 @@ def main() -> None:
     p_oa.add_argument("doi", help="DOI to get citing papers for")
     p_oa.add_argument(
         "--limit",
-        type=int,
+        type=_limit,
         default=DEFAULT_CITATION_LIMIT,
         help=f"Maximum results (default: {DEFAULT_CITATION_LIMIT})",
     )

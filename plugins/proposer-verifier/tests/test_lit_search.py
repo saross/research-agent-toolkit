@@ -1519,6 +1519,27 @@ class TestLargeLimitsReachOpenAlex:
         assert (len(requests), len(works)) == (50, 10_000)
         assert "OPENALEX_API_KEY" in caplog.text
 
+    def test_a_result_repeated_on_the_next_page_counts_once(self, caplog):
+        """Results that tie can move between two requests, DOI or no DOI."""
+        first = [_openalex_item(f"o{i}", with_doi=False) for i in range(200)]
+        second = [first[199], *(_openalex_item(f"p{i}", with_doi=False) for i in range(199))]
+        pages = [{"results": first}, {"results": second}]
+        with patch.object(lit_search, "_safe_get", side_effect=pages), caplog.at_level("WARNING"):
+            works = lit_search._openalex_paginate(MagicMock(), "http://test/works", {}, 300)
+        assert len(works) == len({work["id"] for work in works}) == 300
+        assert "1 result" in caplog.text
+
+    def test_a_page_that_adds_nothing_ends_the_search(self, caplog):
+        """The same page over and over must not fill the count, or run for ever."""
+        page = {"results": [_openalex_item(f"o{i}") for i in range(200)]}
+        with (
+            patch.object(lit_search, "_safe_get", return_value=page) as get,
+            caplog.at_level("WARNING"),
+        ):
+            works = lit_search._openalex_paginate(MagicMock(), "http://test/works", {}, 5000)
+        assert (len(works), get.call_count) == (200, 2)
+        assert "may be incomplete" in caplog.text
+
     def test_a_failed_page_keeps_the_pages_before_it(self):
         """The first page's results survive the second one failing."""
         first = {"results": [_openalex_item(f"o{i}") for i in range(200)], "meta": {}}
@@ -1541,8 +1562,58 @@ class TestDeduplicateKeepsOrder:
         assert _titles(lit_search._deduplicate(papers)) == ["first", "second", "third", "fourth"]
 
 
+class TestLimitMustBePositive:
+    """A limit below one is refused before anything is asked of anyone.
+
+    `--limit -1` used to slice "all but the last", so a long reference list
+    was fetched almost whole.
+    """
+
+    @pytest.mark.parametrize("command", ["references", "citations", "search", "openalex-cited-by"])
+    @pytest.mark.parametrize("limit", ["0", "-1"])
+    def test_refused_without_a_request(self, command, limit, monkeypatch, capsys):
+        monkeypatch.setattr(sys, "argv", ["lit-search", command, "10.1234/x", "--limit", limit])
+        with patch.object(lit_search, "_request_with_retry") as request:
+            with pytest.raises(SystemExit) as stopped:
+                lit_search.main()
+        assert stopped.value.code == 2
+        assert "at least 1" in capsys.readouterr().err
+        request.assert_not_called()
+
+
 class TestReferencesKeepsEverySource:
     """A long reference list is cut fairly, and OpenAlex is asked in batches it accepts."""
+
+    def test_openalex_references_keep_the_order_they_were_asked_in(self):
+        """OpenAlex answers a batch in an order of its own, which says nothing."""
+
+        def answer(client, url, source, params=None):
+            if source == "crossref":
+                return {"message": {}}
+            if source == "s2":
+                return None
+            if "/works/doi:" in url:
+                return {"referenced_works": [f"https://openalex.org/W{i}" for i in range(4)]}
+            return {"results": [_openalex_item(f"W{i}") for i in (2, 0, 3, 1)], "meta": {}}
+
+        with patch.object(lit_search, "_safe_get", side_effect=answer):
+            result = lit_search.cmd_references("10.1234/x", MagicMock(), limit=4)
+        assert _titles(result) == ["W0", "W1", "W2", "W3"]
+
+    def test_a_shared_reference_takes_one_turn_and_keeps_every_field(self):
+        """It is taken where it first comes up, with what each source knew about it."""
+        crossref = [{"DOI": f"10.1234/{n}", "article-title": n} for n in ("c0", "shared")]
+        with patch.object(lit_search, "_safe_get") as mock_get:
+            mock_get.side_effect = [
+                {"message": {"reference": crossref}},
+                None,
+                {"referenced_works": ["https://openalex.org/shared", "https://openalex.org/o1"]},
+                {"results": [_openalex_item("shared"), _openalex_item("o1")]},
+            ]
+            result = lit_search.cmd_references("10.1234/x", MagicMock(), limit=10)
+        assert _titles(result) == ["c0", "shared", "o1"]
+        assert result[1]["openalex_id"] == "https://openalex.org/shared"
+        assert sorted(result[1]["sources"]) == ["crossref", "openalex"]
 
     def test_a_long_crossref_list_does_not_push_out_the_others(self):
         """Every source is represented when the list is cut at the limit."""
