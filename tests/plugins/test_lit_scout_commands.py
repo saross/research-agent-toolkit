@@ -46,20 +46,38 @@ def test_the_verifier_is_given_paths_not_text(name: str) -> None:
 
 @pytest.mark.parametrize("name", COMMANDS)
 def test_each_run_gets_a_folder_from_the_helper(name: str) -> None:
-    """The option goes to the helper quoted, so that an unset one reaches it whole."""
+    """The option goes in through a quoted here-document, never as an argument.
+
+    Claude Code puts the user's text in before the shell reads the line, so a
+    path with an apostrophe would end a pair of single quotes.
+    """
     text = _command(name)
     run = name.removesuffix(".md")
-    assert f"loop_tools.py\" new-run {run} '${{user_config.runs_dir}}'" in text
+    here = f"loop_tools.py\" new-run {run} <<'RUNS_DIR'\n${{user_config.runs_dir}}\nRUNS_DIR\n"
+    assert here in text
+    assert text.count("${user_config.runs_dir}") == 1
     assert "/tmp/" not in text
 
 
 @pytest.mark.parametrize("name", COMMANDS)
 def test_every_file_an_agent_wrote_is_checked(name: str) -> None:
-    """The verifier's block is extracted, which fails on a report cut short."""
+    """Draft and report both go through the strict check, and the verdict is counted."""
     flat = _flat(_command(name).replace("\\\n", " "))
-    assert re.search(r'loop_tools\.py" extract "[^"]*report\.md" "corrections\.jsonl"', flat)
-    if name != "lit-scout-verify.md":
-        assert re.search(r'loop_tools\.py" extract "[^"]*draft\.md" "claims\.jsonl"', flat)
+    draft = r'check_scout\.py" draft "[^"]*draft[^"]*" "[^"]*claims\.jsonl"'
+    report = (
+        r'check_scout\.py" report "[^"]*report\.md" "[^"]*draft[^"]*" '
+        r'"[^"]*claims\.jsonl" "[^"]*corrections\.jsonl"'
+    )
+    assert re.search(draft, flat)
+    assert re.search(report, flat)
+    assert re.search(r'loop_tools\.py" count lit-scout "[^"]*corrections\.jsonl"', flat)
+    assert 'loop_tools.py" extract' not in flat
+
+
+def test_an_imports_output_survives_a_timeout() -> None:
+    """It goes straight to files, not through a pipe that closes with the command."""
+    flat = _flat(_command("lit-scout-iterate.md").replace("\\\n", " "))
+    assert '> "${ITERATE_ROOT}/library-import.md" 2> "${ITERATE_ROOT}/library-import.err"' in flat
 
 
 @pytest.mark.parametrize("name", AGENTS)

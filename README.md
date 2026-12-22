@@ -185,6 +185,10 @@ or in the folder that the option `runs_dir` names (a full path). Nothing deletes
 out old ones when you like. Before version 0.5.0 these files went under `/tmp`, which many
 systems empty at a restart.
 
+Each file is checked for completeness before anything relies on it: every section present, five
+claims for each paper that has a DOI, and exactly one verdict on every claim. The one thing the
+check can't see is a paper that the scout found and then left out of its draft.
+
 ### Optional: keep a verification log
 
 Set `verification_log_command` to a command of your own, and each closed-loop or single-round

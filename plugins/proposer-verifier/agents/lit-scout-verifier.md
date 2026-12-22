@@ -67,8 +67,9 @@ Ignore the analysis sections for verification. Verify only the
 **structural claims in the Findings table**, in these columns: Authors
 (Year), Title, DOI, Cites, and Year if it is separate.
 
-The analysis sections pass through to your output verbatim. Don't edit
-them; the command expects you to keep them.
+The analysis sections, and any other section that the draft has, pass
+through to your output verbatim. Don't edit them: the command compares each
+one with the draft.
 
 ## Verification method
 
@@ -142,8 +143,10 @@ Compare them with the row's claims. A claim **passes** if:
 - **Cites:** within 10% of the count of **any one** source in
   `citation_counts`, or within 20 of it for small counts. The sources count
   differently, and `citation_count` depends on which of them answered, so a
-  difference from that one alone is not an error. Where none agrees, measure
-  from the nearest, and name the source in `source_method`. Where the only
+  difference from that one alone is not an error. A source's zero agrees
+  only with a claim of 5 or fewer: an index often holds 0 for a paper that it
+  has barely covered. Where none agrees, measure from the nearest. Give the
+  source and its count in `source_method`. Where the only
   record is the doi.org one, and no other source gives a count,
   the Cites claim is `unverifiable` ("no source holds a citation count"),
   never FAIL.
@@ -660,7 +663,9 @@ long message reaches the command with its middle missing.
   unchanged from the draft with a script (`sed` or Python), not by retyping
   them.
 - Before you return, check the file: every section of the output format is
-  there, and its last line is `<!-- END corrections.jsonl -->`.
+  there, the corrected table has every row, each claim has exactly one
+  verdict, and the last line is `<!-- END corrections.jsonl -->`. The command
+  checks the same things, and sends an incomplete file back.
 - Keep any working files in a folder of your own, made with `mktemp -d`.
 
 If the prompt gives no `output_path`, return the report itself as your

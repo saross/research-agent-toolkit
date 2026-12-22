@@ -7,7 +7,7 @@ Small tools for the commands that run a proposer and a verifier. Each
 replaces a shell snippet that used to sit in the command text and went wrong
 in practice.
 
-    loop_tools.py new-run NAME [FOLDER]
+    loop_tools.py new-run NAME < FOLDER
         Make a new, private folder for one run, and print its path.
 
     loop_tools.py extract INPUT MARKER OUTPUT
@@ -18,8 +18,10 @@ in practice.
         LOOP is `lit-scout`, `prior-art`, or `data-profile`.
 
 `new-run` makes `NAME-YYYYMMDD-HHMMSS-xxxxxxxx` inside FOLDER. FOLDER is the
-user's `runs_dir` option as it stands in the command text. When that is
-empty, or still Claude Code's unfilled placeholder, the folder is
+user's `runs_dir` option as it stands in the command text. It arrives on
+standard input, from a quoted here-document, because the shell reads an
+argument first: a path such as `/home/O'Brien/runs` would end the quotes.
+When it is empty, or still Claude Code's unfilled placeholder, the folder is
 `proposer-verifier/runs` under `$XDG_DATA_HOME`, or under `~/.local/share`.
 Runs used to go under `/tmp`, which many systems clear at a restart, and
 under names that two runs could share.
@@ -120,17 +122,24 @@ def new_run(name: str, folder: str) -> Path:
         The new folder's path. No two calls return the same one.
 
     Raises:
-        ValueError: `folder` is a relative path.
+        ValueError: `folder` is a relative path, or holds a character that a
+            command couldn't carry safely between double quotes.
         OSError: the folder could not be made.
     """
     folder = folder.strip()
     if not folder or folder.startswith(PLACEHOLDER):
-        data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+        # A relative XDG_DATA_HOME is to be ignored, by the XDG specification.
+        data = Path(os.environ.get("XDG_DATA_HOME") or "")
+        if not data.is_absolute():
+            data = Path.home() / ".local" / "share"
         base = data / "proposer-verifier" / "runs"
     else:
         base = Path(folder).expanduser()
         if not base.is_absolute():
             raise ValueError(f"the folder for runs must be a full path, not {folder!r}")
+    # The commands write this path between double quotes from here on.
+    if unsafe := sorted(set(str(base)) & set('"$`\\\n\r')):
+        raise ValueError(f"the folder for runs can't hold any of these characters: {unsafe}")
     base.mkdir(parents=True, exist_ok=True)
     # mkdtemp picks a free name and makes the folder in one step, mode 0700.
     return Path(tempfile.mkdtemp(prefix=f"{name}-{datetime.now():%Y%m%d-%H%M%S}-", dir=base))
@@ -252,9 +261,9 @@ def count_verdicts(text: str, loop: str) -> dict[str, int | str]:
 
 def main(argv: list[str]) -> int:
     """Run the tool named on the command line."""
-    if len(argv) in (3, 4) and argv[1] == "new-run" and re.fullmatch(r"[a-z][a-z0-9-]*", argv[2]):
+    if len(argv) == 3 and argv[1] == "new-run" and re.fullmatch(r"[a-z][a-z0-9-]*", argv[2]):
         try:
-            print(new_run(argv[2], argv[3] if len(argv) == 4 else ""))
+            print(new_run(argv[2], sys.stdin.read()))
         except (OSError, ValueError) as error:
             print(f"loop_tools: {error}", file=sys.stderr)
             return 1
@@ -289,7 +298,7 @@ def main(argv: list[str]) -> int:
             return 1
         return 0
     print(
-        "usage: loop_tools.py new-run NAME [FOLDER]\n"
+        "usage: loop_tools.py new-run NAME < FOLDER\n"
         "       loop_tools.py extract INPUT MARKER OUTPUT\n"
         "       loop_tools.py count {lit-scout|prior-art|data-profile} CORRECTIONS",
         file=sys.stderr,

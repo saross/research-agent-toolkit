@@ -9,9 +9,12 @@ the counting against spacing, letter case, and malformed lines, and the
 extraction against indentation and missing blocks.
 """
 
+import io
 import json
+import os
 import re
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -321,14 +324,16 @@ def data_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path / "data"
 
 
-def _new_run(capsys: pytest.CaptureFixture[str], *arguments: str) -> tuple[int, str, str]:
+def _new_run(capsys: pytest.CaptureFixture[str], name: str, folder: str) -> tuple[int, str, str]:
     """Run the tool; return its exit status, standard output, and standard error."""
-    status = loop_tools.main(["loop_tools.py", "new-run", *arguments])
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sys, "stdin", io.StringIO(folder))
+        status = loop_tools.main(["loop_tools.py", "new-run", name])
     captured = capsys.readouterr()
     return status, captured.out.strip(), captured.err
 
 
-@pytest.mark.parametrize("unset", ["", "   ", "${user_config.runs_dir}"])
+@pytest.mark.parametrize("unset", ["", "  \n", "${user_config.runs_dir}\n"])
 def test_an_unset_option_gives_the_default_folder(
     unset: str, data_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -370,6 +375,37 @@ def test_a_relative_folder_is_refused(folder: str, capsys: pytest.CaptureFixture
     status, printed, error = _new_run(capsys, "lit-scout", folder)
     assert (status, printed) == (1, "")
     assert "full path" in error
+
+
+@pytest.mark.parametrize("name", ["O'Brien's runs", "a b", "(x) & <y>; z*"])
+def test_an_awkward_folder_reaches_the_helper_whole(name: str, tmp_path: Path) -> None:
+    """Through a real shell, in the form that the commands use."""
+    script = Path(loop_tools.__file__)
+    text = f"python3 \"{script}\" new-run lit-scout <<'RUNS_DIR'\n{tmp_path / name}\nRUNS_DIR\n"
+    done = subprocess.run(["bash", "-c", text], capture_output=True, text=True, check=True)
+    made = Path(done.stdout.strip())
+    assert made.parent == tmp_path / name
+    assert made.is_dir()
+
+
+@pytest.mark.parametrize("name", ["a$HOME", "a`id`", 'a"b', "a\\b", "a\nb"])
+def test_a_folder_unsafe_between_double_quotes_is_refused(
+    name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The commands write the run's path between double quotes from then on."""
+    status, printed, error = _new_run(capsys, "lit-scout", str(tmp_path / name))
+    assert (status, printed) == (1, "")
+    assert "can't hold" in error
+    assert os.listdir(tmp_path) == []
+
+
+def test_a_relative_data_home_is_ignored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("XDG_DATA_HOME", "somewhere")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    _, printed, _ = _new_run(capsys, "lit-scout", "")
+    assert Path(printed).parent == tmp_path / ".local" / "share" / "proposer-verifier" / "runs"
 
 
 def test_a_folder_that_cannot_be_made_is_reported(

@@ -45,7 +45,9 @@ claims block at the end is what the verifier needs whole.
 - A long draft can go in parts: write the first with the Write tool, and
   append the others in order with Bash.
 - Before you return, check the file: every section of the output contract
-  is there, and its last line is `<!-- END claims.jsonl -->`.
+  is there, each row that has a DOI has its five claims, and the last line is
+  `<!-- END claims.jsonl -->`. The command checks the same things, and sends
+  an incomplete file back.
 - Keep any working files (saved API responses, scripts, lists of DOIs) in a
   folder of your own, made with `mktemp -d`. Another scout may be running
   at the same time.
@@ -83,10 +85,11 @@ hint if `uv` is missing. If `LIT_SCOUT_MAILTO` is set, requests join the
 polite pool, which has higher rate limits. It also uses `OPENALEX_API_KEY`
 and `S2_API_KEY` when they are set.
 
-`search` and `references` draw on every source: what several sources found
-comes first, then the rest in turn. When `--limit` cuts the list, standard
-error says how many were found ("kept 10 of 19 results found"). For a query
-that matters, raise the limit rather than lose them.
+`search` and `references` draw on every source. `search` orders by how well
+the sources ranked each paper. `references` has no ranking to go by, so a
+list cut at the limit is a sample. When `--limit` cuts a list, standard error
+says how many were found ("kept 10 of 19 results found"). For a query that
+matters, raise the limit rather than lose them.
 
 Always use `lit-search` for CrossRef, Semantic Scholar, and OpenAlex
 queries. Use WebFetch only for DOI landing pages and DataCite.

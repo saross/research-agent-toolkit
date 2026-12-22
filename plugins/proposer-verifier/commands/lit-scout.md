@@ -38,15 +38,16 @@ here with its middle missing.
 ### Step 1: make the run's folder
 
 ```bash
-RUN="$(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/loop_tools.py" new-run lit-scout '${user_config.runs_dir}')"
-echo "$RUN"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/loop_tools.py" new-run lit-scout <<'RUNS_DIR'
+${user_config.runs_dir}
+RUNS_DIR
 ```
 
 The helper makes a new folder for this run alone and prints its path. It
 goes in the user's runs folder (the plugin option `runs_dir`), or in
-`~/.local/share/proposer-verifier/runs` if that isn't set. Pass the line as
-it stands: the helper knows what an unset option looks like. If it prints an
-error, show it and stop.
+`~/.local/share/proposer-verifier/runs` if that isn't set. Pass the middle
+line as it stands: the helper knows what an unset option looks like. If it
+fails, show its error and stop.
 
 `RUN` below is the path that it printed. Shell variables don't last from one
 Bash call to the next, so write the path out each time. Save the user's
@@ -67,12 +68,12 @@ return, because verification can't start until it does. A narrow query
 takes 10 to 20 minutes. A broad one can take one to three hours, so tell the
 user that before you start.
 
-**Then check the file, whatever the message says.** The extraction accepts
-only a complete block, which is the last thing in the file:
+**Then check the file, whatever the message says.** The check wants every
+section, a sound ending, and five claims for each row that has a DOI:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/loop_tools.py" extract \
-  "RUN/draft.md" "claims.jsonl" "RUN/claims.jsonl"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_scout.py" draft \
+  "RUN/draft.md" "RUN/claims.jsonl"
 ```
 
 If it fails, see "When an agent's file is missing or incomplete" below.
@@ -96,25 +97,36 @@ for the verifier. **Pure transfer.** Any contamination at this boundary
 defeats the independence the serial design exists to protect.
 
 Wait for it to return. It typically takes 3 to 8 minutes for a table of 20
-to 40 rows, and longer in proportion. Then check its file in the same way:
+to 40 rows, and longer in proportion. Then check its file against the draft,
+and work out the verdict:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/loop_tools.py" extract \
-  "RUN/report.md" "corrections.jsonl" "RUN/corrections.jsonl"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_scout.py" report \
+  "RUN/report.md" "RUN/draft.md" "RUN/claims.jsonl" "RUN/corrections.jsonl" \
+  && python3 "${CLAUDE_PLUGIN_ROOT}/scripts/loop_tools.py" count lit-scout \
+       "RUN/corrections.jsonl"
 ```
+
+The check wants exactly one verdict on every claim, so a claim that nobody
+checked can't pass unnoticed. **The outcome is the `VERDICT` line**, not the
+report's own words. A line that starts with `CHANGED:` names a section that
+the verifier should have left alone: tell the user which.
 
 ### When an agent's file is missing or incomplete
 
+- **Keep what is there.** Never overwrite or delete a partial file.
 - **The agent put the text in its message instead.** Save the message, all
-  of it and exactly as it came, to the path that the agent should have
-  written, and run the check again. It fails on a message that was cut.
-- **The check still fails.** Ask the same agent, once, to finish its file.
-  Continue the agent that ran, so that its work isn't lost, and check again.
-- **It fails again.** For the draft, stop and say what is missing: there is
-  nothing sound to verify. For the report, go to Step 4b.
-
-An older draft without a claims block isn't incomplete: the verifier's
-report on it holds a single `_legacy` line, and passes the check.
+  of it and exactly as it came, beside the file it should have written, as
+  `draft-from-message.md` or `report-from-message.md`, and check that. If it
+  is complete, move it into place, after renaming any partial file to
+  `draft-partial.md` or `report-partial.md`. A summary is never a stand-in
+  for the file.
+- **Otherwise ask the same agent, once, to finish its file.** Continue the
+  agent that ran, so that its work isn't lost, and give it the problems that
+  the check printed, word for word. Then check again.
+- **It fails again.** Stop asking. For the draft, say what is missing, give
+  the run's folder, and end there: there is nothing sound to verify. For the
+  report, go to Step 4b.
 
 ### Step 4a: if verification succeeds
 
@@ -131,7 +143,7 @@ Go on to Step 5.
 ### Step 4b: if verification fails
 
 If the verifier returns an explicit failure marker, times out, errors, or
-leaves no complete report, show a failure banner and the draft's TL;DR and
+leaves no complete report, or if the count prints `VERDICT=INVALID`, show a failure banner and the draft's TL;DR and
 Findings table, unverified:
 
 ```markdown
@@ -210,6 +222,8 @@ except two parts: the original Findings table and the machine-readable
 block. Say that both are in the file. Then give the paths:
 
 ```markdown
+**Verdict:** [the `VERDICT` line's value, and the counts behind it]
+
 [the report, without those two parts]
 
 ---

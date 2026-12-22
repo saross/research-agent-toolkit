@@ -1570,6 +1570,7 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
             return {"error": f"No metadata found for DOI: {doi}"}
         log.info("metadata: no index holds %s; read a CSL-JSON record through doi.org", doi)
         agency["sources"] = [DOI_CSL_SOURCE]
+        agency["citation_counts"] = {}  # no source gave a count, not even zero
         return agency
 
     # Merge: start with first result, fill gaps from subsequent.

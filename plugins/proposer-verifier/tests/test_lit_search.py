@@ -373,6 +373,12 @@ class TestMetadataCitationCounts:
         assert picked == 41
         assert counts == {"openalex": 41}
 
+    def test_a_record_through_doi_org_has_no_counts(self):
+        """No source gave one, which isn't the same as a source that gave zero."""
+        agency = {"title": "T", "doi": "10.1234/x", "citation_count": None}
+        with patch.object(lit_search, "_agency_record", return_value=agency):
+            assert self._counts(None, None, None) == (None, {})
+
     def test_a_count_of_zero_is_kept(self):
         """Zero is an answer, unlike no answer."""
         uncited = {**self.OPENALEX, "cited_by_count": 0}

@@ -32,17 +32,32 @@ If the file is missing or malformed, return an error giving the reason, and
 don't start the verifier. Otherwise make a folder for this run:
 
 ```bash
-RUN="$(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/loop_tools.py" new-run lit-scout-verify '${user_config.runs_dir}')"
-echo "$RUN"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/loop_tools.py" new-run lit-scout-verify <<'RUNS_DIR'
+${user_config.runs_dir}
+RUNS_DIR
 ```
 
 The helper makes a new folder for this run alone and prints its path. It
 goes in the user's runs folder (the plugin option `runs_dir`), or in
-`~/.local/share/proposer-verifier/runs` if that isn't set. Pass the line as
-it stands: the helper knows what an unset option looks like. If it prints an
-error, show it and stop.
+`~/.local/share/proposer-verifier/runs` if that isn't set. Pass the middle
+line as it stands: the helper knows what an unset option looks like. If it
+fails, show its error and stop.
 
-`RUN` below is the path that it printed; write it out each time.
+`RUN` below is the path that it printed; write it out each time. Then check
+the draft:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_scout.py" draft \
+  "[the draft's full path]" "RUN/claims.jsonl"
+```
+
+- **Exit status 0:** it is complete. Go on.
+- **Exit status 3:** it has no claims block, as drafts from other places and
+  older versions don't. Go on: the verifier reads the table, and its report
+  holds a single `_legacy` line in place of verdicts. Tell the user that the
+  outcome then rests on the report's own words.
+- **Exit status 1:** show the user what is wrong with it, and ask whether to
+  go on. Don't change their file.
 
 ### Step 2: start the verifier
 
@@ -59,14 +74,17 @@ output_path: RUN/report.md
 ```
 
 **Pure transfer:** no hints, commentary, or summary first. When it returns,
-check its file as the main command does:
+check its file and work out the verdict as the main command does:
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/loop_tools.py" extract \
-  "RUN/report.md" "corrections.jsonl" "RUN/corrections.jsonl"
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_scout.py" report \
+  "RUN/report.md" "[the draft's full path]" "RUN/claims.jsonl" \
+  "RUN/corrections.jsonl" \
+  && python3 "${CLAUDE_PLUGIN_ROOT}/scripts/loop_tools.py" count lit-scout \
+       "RUN/corrections.jsonl"
 ```
 
-If that fails, follow the main command's "When an agent's file is missing
+If the check fails, follow the main command's "When an agent's file is missing
 or incomplete".
 
 ### Step 3: handle the verifier's response
@@ -124,6 +142,8 @@ paths. Name the source draft too, so that the user has a complete record of
 which draft was verified:
 
 ```markdown
+**Verdict:** [the `VERDICT` line's value, and the counts behind it]
+
 [the report, without those two parts]
 
 ---
