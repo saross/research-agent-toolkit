@@ -300,6 +300,41 @@ def test_the_original_table_is_the_drafts(original: str) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [("| Title |", "| Paper title |"), ("| Cites |", "| Citations |"), ("| Status |", "| Title |")],
+)
+def test_the_corrected_table_has_the_drafts_columns(old: str, new: str) -> None:
+    """Under another heading, another paper's title went unnoticed (GPT's third review)."""
+    renamed = table(3).replace(old, new, 1).replace("A \\| B", "Another paper", 1)
+    problems = report_problems(with_tables(table(3), renamed))
+    assert (
+        "Corrected findings table: " in problems or "doesn't have the draft's columns" in problems
+    )
+
+
+@pytest.mark.parametrize(
+    "heading", ["## Corrected findings table", "## Verification", "## Landscape"]
+)
+def test_a_section_that_comes_twice_is_refused(heading: str) -> None:
+    """The second would be read by the user, and by no check."""
+    text = report()
+    start = text.index("## Machine-readable")
+    twice = text[:start] + f"{heading}\n\n{table(3)}\n" + text[start:]
+    assert f"the section '{heading}" in report_problems(twice)
+
+
+def test_a_column_that_is_missing_shows_nothing() -> None:
+    row = check_scout.Row("1", "10.1234/p1", {"#": "1", "doi": "10.1234/p1"})
+    assert not check_scout.shows(row, "title", "A | B")
+    assert check_scout.shows(row, "doi_resolves", True)  # it has no column of its own
+
+
+def test_a_draft_with_a_column_twice_is_refused() -> None:
+    text = draft().replace("| Status |", "| Title |")
+    assert "two columns are named 'title'" in draft_problems(text)
+
+
 def test_a_paper_without_a_doi_is_known_by_its_title() -> None:
     extra = table_row(4, doi="none", title="One")
     text = draft(extra_row=extra)

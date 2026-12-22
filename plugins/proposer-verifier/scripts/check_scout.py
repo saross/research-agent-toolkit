@@ -115,6 +115,22 @@ def read_sections(text: str) -> dict[str, str]:
     return {heading: "\n".join(lines).strip() for heading, lines in sections.items()}
 
 
+def repeated_sections(text: str) -> list[str]:
+    """
+    Return a problem for each section that comes twice.
+
+    Only the first would be checked, and a reader sees both. Two headings
+    count as the same section when one begins with the other's fixed name.
+    """
+    headings = [line[3:].strip().casefold() for line in text.splitlines() if line.startswith("## ")]
+    known = (*DRAFT_SECTIONS, *REPORT_SECTIONS)
+    named = [
+        next((name for name in known if heading.startswith(name.casefold())), heading)
+        for heading in headings
+    ]
+    return [f"the section '## {name}' comes more than once" for name in repeats(named)]
+
+
 def find_section(sections: dict[str, str], name: str) -> str | None:
     """Return the text of the first section whose heading starts with `name`."""
     for heading, text in sections.items():
@@ -152,7 +168,9 @@ def read_table(section: str) -> tuple[list[Row], list[str]]:
         cells = [plain(cell) for cell in re.split(r"(?<!\\)\|", line)[1:-1]]
         if names is None:
             names = cells
-            tables += "doi" in names
+            if "doi" in names:
+                tables += 1
+                problems += [f"two columns are named '{name}'" for name in repeats(names)]
         elif "doi" in names and not all(re.fullmatch(r":?-+:?", cell) for cell in cells):
             if len(cells) != len(names):
                 problems.append(f"the row '{line[:60]}' doesn't have {len(names)} cells")
@@ -240,9 +258,15 @@ def repeats(values: list) -> list:
 
 
 def shows(row: Row, category: str, value: object) -> bool:
-    """Whether the row shows this value. A column that isn't there can't show another."""
-    cell = row.cells.get(COLUMNS.get(category, ""))
-    return cell is None or as_shown(category, cell) == as_shown(category, value)
+    """
+    Whether the row shows this value. A column that is missing doesn't.
+
+    `doi_resolves` has no column, so there is nothing that could show another.
+    """
+    if category not in COLUMNS:
+        return True
+    cell = row.cells.get(COLUMNS[category])
+    return cell is not None and as_shown(category, cell) == as_shown(category, value)
 
 
 def check_draft(text: str) -> tuple[list[dict], list[str]]:
@@ -252,7 +276,7 @@ def check_draft(text: str) -> tuple[list[dict], list[str]]:
     Returns:
         Its claims, and a line for each problem found.
     """
-    problems: list[str] = []
+    problems = repeated_sections(text)
     sections = read_sections(text)
     for name in DRAFT_SECTIONS:
         if find_section(sections, name) is None:
@@ -311,7 +335,7 @@ def check_report(text: str, draft: str, claims: list[dict]) -> tuple[list[dict],
         Its verdicts, and a line for each problem found. A line that starts
         with `CHANGED:` is a remark, not a problem.
     """
-    problems: list[str] = []
+    problems = repeated_sections(text)
     sections, before = read_sections(text), read_sections(draft)
     for name in REPORT_SECTIONS:
         if find_section(sections, name) is None:
@@ -332,6 +356,8 @@ def check_report(text: str, draft: str, claims: list[dict]) -> tuple[list[dict],
     original, corrected = tables.values()
     if original != drafted:
         problems.append("the original findings table is not the draft's")
+    if drafted and corrected and drafted[0].cells.keys() != corrected[0].cells.keys():
+        problems.append("the corrected table doesn't have the draft's columns")
     problems += compare_papers(drafted, corrected)
 
     verdicts = read_block(text, "corrections.jsonl", problems)
