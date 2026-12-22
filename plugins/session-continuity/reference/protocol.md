@@ -59,7 +59,8 @@ Rules:
   neither kept nor declined goes on a "Candidate notes" line, one candidate to a line, and is
   raised again when the next session closes. A missing reply is not a rejection. An unanswered
   question about how to work goes under "Open how-to-work questions", with the date it was first
-  asked. It is asked once more when the next session closes, and dropped if that gets no answer.
+  asked. It is held in the same way and is asked again at every handoff until the user answers;
+  only a no drops it.
 
 ## Working notes
 
