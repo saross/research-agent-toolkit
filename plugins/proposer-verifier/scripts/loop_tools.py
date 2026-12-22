@@ -3,9 +3,12 @@
 loop_tools.py
 =============
 
-Two small tools for the closed-loop commands (`lit-scout-iterate` and
-`prior-art-scout-iterate`). Each replaces a shell snippet that used to sit in
-the command text and went wrong in practice.
+Small tools for the commands that run a proposer and a verifier. Each
+replaces a shell snippet that used to sit in the command text and went wrong
+in practice.
+
+    loop_tools.py new-run NAME < FOLDER
+        Make a new, private folder for one run, and print its path.
 
     loop_tools.py extract INPUT MARKER OUTPUT
         Copy the machine-readable block out of an agent's Markdown.
@@ -13,6 +16,15 @@ the command text and went wrong in practice.
     loop_tools.py count LOOP CORRECTIONS
         Count the verifier's verdicts by status and state the outcome.
         LOOP is `lit-scout`, `prior-art`, or `data-profile`.
+
+`new-run` makes `NAME-YYYYMMDD-HHMMSS-xxxxxxxx` inside FOLDER. FOLDER is the
+user's `runs_dir` option as it stands in the command text. It arrives on
+standard input, from a quoted here-document, because the shell reads an
+argument first: a path such as `/home/O'Brien/runs` would end the quotes.
+When it is empty, or still Claude Code's unfilled placeholder, the folder is
+`proposer-verifier/runs` under `$XDG_DATA_HOME`, or under `~/.local/share`.
+Runs used to go under `/tmp`, which many systems clear at a restart, and
+under names that two runs could share.
 
 Why they are a script and not shell in the command file:
 
@@ -62,15 +74,20 @@ So `PASS` is never reached by a file with any verdict other than `pass`.
 
 Uses the standard library only.
 
-Exit status: `extract` gives 0 when it wrote a complete block with at least
+Exit status: `new-run` gives 0 when it made the folder, and 1 when it
+couldn't; `extract` gives 0 when it wrote a complete block with at least
 one line, and 1 otherwise (OUTPUT is then empty); `count` gives 0 unless
-`VERDICT` is `INVALID`, when it gives 1. Both give 2 for a usage error.
+`VERDICT` is `INVALID`, when it gives 1. All give 2 for a usage error.
 """
 
 from __future__ import annotations
 
 import json
+import os
+import re
 import sys
+import tempfile
+from datetime import datetime
 from pathlib import Path
 
 #: The statuses each loop's verifier may give.
@@ -86,6 +103,46 @@ COUNT_NAMES = {
     "unverifiable": "UNVER_CT",
     "documentation_defect": "DOCDEF_CT",
 }
+
+
+#: What Claude Code leaves in the text for an option that the user hasn't set.
+PLACEHOLDER = "${user_config."
+
+
+def new_run(name: str, folder: str) -> Path:
+    """
+    Make a new folder for one run, which only the user can read.
+
+    Args:
+        name: What the run is, such as `lit-scout`; it begins the folder's name.
+        folder: Where run folders go: a full path, `~` allowed. Empty, blank,
+            or an unfilled placeholder means the default.
+
+    Returns:
+        The new folder's path. No two calls return the same one.
+
+    Raises:
+        ValueError: `folder` is a relative path, or holds a character that a
+            command couldn't carry safely between double quotes.
+        OSError: the folder could not be made.
+    """
+    folder = folder.strip()
+    if not folder or folder.startswith(PLACEHOLDER):
+        # A relative XDG_DATA_HOME is to be ignored, by the XDG specification.
+        data = Path(os.environ.get("XDG_DATA_HOME") or "")
+        if not data.is_absolute():
+            data = Path.home() / ".local" / "share"
+        base = data / "proposer-verifier" / "runs"
+    else:
+        base = Path(folder).expanduser()
+        if not base.is_absolute():
+            raise ValueError(f"the folder for runs must be a full path, not {folder!r}")
+    # The commands write this path between double quotes from here on.
+    if unsafe := sorted(set(str(base)) & set('"$`\\\n\r')):
+        raise ValueError(f"the folder for runs can't hold any of these characters: {unsafe}")
+    base.mkdir(parents=True, exist_ok=True)
+    # mkdtemp picks a free name and makes the folder in one step, mode 0700.
+    return Path(tempfile.mkdtemp(prefix=f"{name}-{datetime.now():%Y%m%d-%H%M%S}-", dir=base))
 
 
 def extract_block(text: str, marker: str) -> list[str] | None:
@@ -203,7 +260,14 @@ def count_verdicts(text: str, loop: str) -> dict[str, int | str]:
 
 
 def main(argv: list[str]) -> int:
-    """Run the `extract` or `count` tool named on the command line."""
+    """Run the tool named on the command line."""
+    if len(argv) == 3 and argv[1] == "new-run" and re.fullmatch(r"[a-z][a-z0-9-]*", argv[2]):
+        try:
+            print(new_run(argv[2], sys.stdin.read()))
+        except (OSError, ValueError) as error:
+            print(f"loop_tools: {error}", file=sys.stderr)
+            return 1
+        return 0
     if len(argv) == 5 and argv[1] == "extract":
         source, marker, target = Path(argv[2]), argv[3], Path(argv[4])
         try:
@@ -234,7 +298,8 @@ def main(argv: list[str]) -> int:
             return 1
         return 0
     print(
-        "usage: loop_tools.py extract INPUT MARKER OUTPUT\n"
+        "usage: loop_tools.py new-run NAME < FOLDER\n"
+        "       loop_tools.py extract INPUT MARKER OUTPUT\n"
         "       loop_tools.py count {lit-scout|prior-art|data-profile} CORRECTIONS",
         file=sys.stderr,
     )

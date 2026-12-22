@@ -30,6 +30,7 @@ No API keys required — uses free tiers and polite pool headers.
 import argparse
 import base64
 import email.utils
+import itertools
 import json
 import logging
 import os
@@ -42,6 +43,7 @@ import time
 import unicodedata
 import urllib.parse
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import bibtexparser
@@ -49,6 +51,11 @@ import httpx
 from bibtexparser.bibdatabase import BibDatabase
 from bibtexparser.bparser import BibTexParser
 from bibtexparser.bwriter import BibTexWriter
+
+try:
+    import fcntl
+except ImportError:  # Windows has no such locks; see `_wait_for_turn`
+    fcntl = None
 
 # ============================================================================
 # Configuration
@@ -231,6 +238,9 @@ HOST_MIN_INTERVAL: dict[str, float] = {
     CROSSREF_HOST: _env_float("LIT_SEARCH_CROSSREF_MIN_INTERVAL", 0.2),
     OPENALEX_HOST: _env_float("LIT_SEARCH_OPENALEX_MIN_INTERVAL", 0.1),
 }
+# Hosts whose limit is on the account, not the connection. Semantic Scholar
+# allows a new key 1 request a second in all, however many processes use it.
+SHARED_PACE_HOSTS = frozenset({S2_HOST})
 # Floor applied to any host not listed above.
 DEFAULT_MIN_INTERVAL = _env_float("LIT_SEARCH_DEFAULT_MIN_INTERVAL", 0.2)
 
@@ -453,6 +463,56 @@ def _with_openalex_key(host: str, params: dict | None) -> dict | None:
     return merged
 
 
+def _turn_folder() -> Path:
+    """Return the folder where processes leave each other the time of the last request."""
+    base = Path(os.environ.get("XDG_STATE_HOME") or "")
+    if not base.is_absolute():
+        base = Path.home() / ".local" / "state"
+    return base / "lit-search"
+
+
+def _wait_for_turn(host: str, interval: float) -> bool:
+    """
+    Wait until `interval` seconds after the last request that any process sent to `host`.
+
+    The time of that request is kept in a file. A process holds the file's
+    lock while it waits, so the ones behind it queue and go one at a time.
+
+    Args:
+        host: the host about to be asked.
+        interval: the least number of seconds between two requests.
+
+    Returns:
+        True once it is this process's turn. False when the file can't be
+        used (no locks on this system, or a folder that can't be written):
+        the caller then paces this process alone.
+    """
+    if fcntl is None:
+        return False
+    try:
+        folder = _turn_folder()
+        folder.mkdir(parents=True, exist_ok=True)
+        with (folder / f"{host}.last").open("a+", encoding="ascii") as turn:
+            fcntl.flock(turn, fcntl.LOCK_EX)
+            turn.seek(0)
+            try:
+                since = time.time() - float(turn.read() or 0)
+            except ValueError:
+                since = interval  # not a time: start afresh
+            # Just now, give or take the clock's own steps. A time further in the
+            # future means that the clock was set back, and says nothing.
+            if abs(since) < interval:
+                time.sleep(interval - max(since, 0))
+            turn.seek(0)
+            turn.truncate()
+            turn.write(repr(time.time()))  # in full: rounded up, it would lie ahead
+            turn.flush()
+    except OSError as error:
+        log.debug("pacing this process alone: %s", error)
+        return False
+    return True
+
+
 def _pace_host(host: str) -> None:
     """
     Enforce the minimum inter-request interval for `host`.
@@ -462,7 +522,13 @@ def _pace_host(host: str) -> None:
     Because the timestamp is keyed by host and stored at module scope, the
     floor applies across an entire batch (e.g. `bibtex` over many DOIs) and
     across every subcommand, not just within one call.
+
+    That covers one process. For the hosts in `SHARED_PACE_HOSTS` the floor
+    holds between processes too (`_wait_for_turn`): an agent runs this script
+    once for each paper, and two agents may run at the same time.
     """
+    if host in SHARED_PACE_HOSTS and _wait_for_turn(host, HOST_MIN_INTERVAL[host]):
+        return
     min_interval = HOST_MIN_INTERVAL.get(host, DEFAULT_MIN_INTERVAL)
     with _pace_lock:
         now = time.monotonic()
@@ -743,6 +809,93 @@ def _safe_get(
 OPENALEX_PER_PAGE_MAX = 200
 OPENALEX_INITIAL_CURSOR = "*"
 
+# OpenAlex takes at most 100 alternatives in one filter ("id1|id2|...") and
+# answers HTTP 400 to more: "Maximum number of values exceeded for openalex.
+# Decrease values to 100 or below" (seen 22 December 2026: 100 IDs answered,
+# 101 refused).
+OPENALEX_FILTER_VALUES_MAX = 100
+
+# How far OpenAlex's numbered pages reach, in results. Past the first page a
+# cursor needs an API key; numbered pages don't, but they stop here (HTTP 401,
+# "API key required for cursor paging", seen 22 December 2026).
+OPENALEX_NUMBERED_RESULTS_MAX = 10_000
+
+
+def _openalex_numbered_pages(
+    client: httpx.Client,
+    url: str,
+    base_params: dict,
+    limit: int,
+) -> list[dict]:
+    """
+    Fetch up to `limit` OpenAlex results by page number, which needs no key.
+
+    Every page has the same size: `page=2` means "after the first
+    `per_page`", so a smaller last page would start in the wrong place. The
+    surplus is cut here instead. A page shorter than that size is the last.
+
+    Args:
+        client: the shared HTTP client.
+        url: the OpenAlex list address.
+        base_params: the query, without paging parameters.
+        limit: the most results to return; must be positive.
+
+    Results that tie can change places between two requests, so one may
+    come twice, and another not at all. A repeat is counted once, by its
+    OpenAlex ID, since a work may have no DOI; the log says that the list may
+    be incomplete. A page that adds nothing new ends the search.
+
+    Returns:
+        The results in OpenAlex's order. After a failed page (logged by
+        `_safe_get`), those of the pages before it.
+    """
+    size = min(limit, OPENALEX_PER_PAGE_MAX)
+    collected: list[dict] = []
+    seen: set[str] = set()
+    repeats = 0
+    number = 1
+    while len(collected) < limit:
+        if number * size > OPENALEX_NUMBERED_RESULTS_MAX:
+            log.warning(
+                "OpenAlex gives only its first %d results without an API key; "
+                "set OPENALEX_API_KEY for more",
+                OPENALEX_NUMBERED_RESULTS_MAX,
+            )
+            break
+        params = {**base_params, "per_page": str(size), "page": str(number)}
+        page = _safe_get(client, url, "openalex", params=params)
+        results = (page or {}).get("results") or []
+        fresh = _not_seen(results, seen)
+        collected.extend(fresh)
+        repeats += len(results) - len(fresh)
+        if len(results) < size or not fresh:
+            break
+        number += 1
+    _warn_of_repeats(repeats)
+    return collected[:limit]
+
+
+def _not_seen(works: list[dict], seen: set[str]) -> list[dict]:
+    """Return the works whose OpenAlex ID isn't in `seen`, and add their IDs to it."""
+    fresh = []
+    for work in works:
+        work_id = work.get("id")
+        if work_id and work_id in seen:
+            continue
+        if work_id:
+            seen.add(work_id)
+        fresh.append(work)
+    return fresh
+
+
+def _warn_of_repeats(repeats: int) -> None:
+    """Log that results came twice, since others may then not have come at all."""
+    if repeats:
+        log.warning(
+            "OpenAlex gave %d result(s) again on a later page, so the list may be incomplete",
+            repeats,
+        )
+
 
 def _openalex_paginate(
     client: httpx.Client,
@@ -751,8 +904,13 @@ def _openalex_paginate(
     limit: int,
 ) -> list[dict]:
     """
-    Iterate OpenAlex cursor pagination until `limit` results are
-    collected or the cursor terminates.
+    Fetch up to `limit` OpenAlex results, over as many pages as that takes.
+
+    With an API key this follows OpenAlex's cursor until `limit` results are
+    collected or the cursor ends. Without one, OpenAlex refuses a cursor past
+    the first page, so numbered pages are used (`_openalex_numbered_pages`).
+    Until 0.4.1 the cursor was used either way, and without a key a request
+    for more than 200 results stopped at 200.
 
     Audit 2026-05-02 (D-M5, D-M6): the previous code hard-capped each
     request at `per_page=min(limit, 50)` and never followed the cursor,
@@ -771,8 +929,12 @@ def _openalex_paginate(
     """
     if limit <= 0:
         return []
+    if not OPENALEX_API_KEY:
+        return _openalex_numbered_pages(client, url, base_params, limit)
 
     collected: list[dict] = []
+    seen: set[str] = set()
+    repeats = 0
     cursor: str | None = OPENALEX_INITIAL_CURSOR
     seen_cursors: set[str] = set()
 
@@ -790,9 +952,11 @@ def _openalex_paginate(
             break
 
         results = page.get("results") or []
-        if not results:
+        fresh = _not_seen(results, seen)
+        repeats += len(results) - len(fresh)
+        if not fresh:
             break
-        collected.extend(results)
+        collected.extend(fresh)
 
         # Defensive: detect a cursor that does not advance. The API
         # contract says `next_cursor` should differ from the cursor we
@@ -805,6 +969,7 @@ def _openalex_paginate(
         seen_cursors.add(cursor)
         cursor = next_cursor
 
+    _warn_of_repeats(repeats)
     return collected[:limit]
 
 
@@ -1226,25 +1391,108 @@ def _deduplicate(papers: list[dict]) -> list[dict]:
     comparison, since DOI names are case-insensitive in the Basic Latin
     block only (see `_doi_key`); every other character must match exactly.
 
+    Each record keeps the place where it first appeared. Until 0.4.1 the
+    records without a DOI were moved to the end, so a cut at a limit took
+    them first, whatever their rank.
+
     Audit 2026-05-02 (D-M4): switched from "winner-takes-all" to merge.
     """
-    seen: dict[str, dict] = {}
-    no_doi: list[dict] = []
+    kept: list[dict] = []
+    place: dict[str, int] = {}  # DOI key -> index in `kept`
 
     for paper in papers:
         doi = _doi_key((paper.get("doi") or "").strip())
-        if not doi:
-            no_doi.append(paper)
-            continue
-
-        if doi in seen:
+        if doi and doi in place:
             # Merge complementary fields from this duplicate into the
             # record we already have.
-            seen[doi] = _merge_paper_records(seen[doi], paper)
-        else:
-            seen[doi] = paper
+            kept[place[doi]] = _merge_paper_records(kept[place[doi]], paper)
+            continue
+        if doi:
+            place[doi] = len(kept)
+        kept.append(paper)
 
-    return list(seen.values()) + no_doi
+    return kept
+
+
+# The constant of reciprocal rank fusion: a record at rank r in one source's
+# list scores 1 / (RANK_FUSION_K + r). 60 is the value of the method's first
+# paper (Cormack, Clarke, and Buettcher 2009, DOI 10.1145/1571941.1572114).
+# At that size a record that two sources both hold in their first 60 or so
+# places outranks one that a single source put first.
+RANK_FUSION_K = 60
+
+
+def _combine_sources(source_lists: list[list[dict]], limit: int, what: str) -> list[dict]:
+    """
+    Combine several sources' lists into one of at most `limit` records.
+
+    The lists are combined by reciprocal rank fusion: each record scores
+    1 / (RANK_FUSION_K + rank) in every list that holds it. The records are
+    ordered by the sum, ties by best rank and then by source. That favours a
+    record that several sources ranked well, and mixes the rest. It doesn't
+    promise every source a place: at a limit of 1, the first source wins a
+    tie. Use it for ranked lists only (`_take_in_turn` is for the others).
+
+    Until 0.4.1 one source's records were appended after another's and the
+    list was cut at `limit`. A full first list therefore pushed out every
+    record that only another source had found, and nothing said so. When
+    this function leaves records out, the log says how many.
+
+    Args:
+        source_lists: one list per source, each in that source's own order.
+            On equal scores, the earlier list's record comes first.
+        limit: the most records to return.
+        what: what the records are, in the plural, for the log line.
+
+    Returns:
+        The merged records, best first.
+    """
+    # DOI key (or a key of its own, for a record without a DOI, which can't be
+    # paired) -> total score, best (rank, source number), merged record.
+    combined: dict[Any, tuple[float, tuple[int, int], dict]] = {}
+    for number, papers in enumerate(source_lists):
+        # Deduplicated within the source first, so that a repeat in one list
+        # isn't taken for agreement between two.
+        for rank, paper in enumerate(_deduplicate(papers), start=1):
+            score, best, record = 1 / (RANK_FUSION_K + rank), (rank, number), paper
+            key = _doi_key((paper.get("doi") or "").strip()) or (number, rank)
+            if key in combined:
+                other_score, other_best, other_record = combined[key]
+                score += other_score
+                best = min(best, other_best)
+                record = _merge_paper_records(other_record, paper)
+            combined[key] = (score, best, record)
+
+    ordered = sorted(combined.values(), key=lambda entry: (-entry[0], entry[1]))
+    return _cut([record for _, _, record in ordered], limit, what)
+
+
+def _take_in_turn(source_lists: list[list[dict]], limit: int, what: str) -> list[dict]:
+    """
+    Combine lists that have no ranking into one of at most `limit` records.
+
+    One record is taken from each source in turn. A record that several
+    sources hold is taken where it first comes up, with every source's fields
+    merged into it. When the list is cut, what is left is a sample of what
+    the sources hold, not the best of it.
+
+    Args:
+        source_lists: one list per source.
+        limit: the most records to return.
+        what: what the records are, in the plural, for the log line.
+
+    Returns:
+        The merged records.
+    """
+    turns = itertools.zip_longest(*source_lists)
+    return _cut(_deduplicate([paper for turn in turns for paper in turn if paper]), limit, what)
+
+
+def _cut(papers: list[dict], limit: int, what: str) -> list[dict]:
+    """Return the first `limit` papers, and log how many there were if that leaves any out."""
+    if len(papers) > limit:
+        log.info("kept %d of %d %s found; raise --limit to see the rest", limit, len(papers), what)
+    return papers[:limit]
 
 
 # ============================================================================
@@ -1345,7 +1593,9 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
     Fetch full metadata for a single paper by DOI.
 
     Tries CrossRef first, then Semantic Scholar, then OpenAlex, and merges
-    their results to produce the most complete record. When none of the
+    their results to produce the most complete record. The sources count
+    citations differently, so `citation_counts` gives each one's own count;
+    `citation_count` is the first that isn't zero. When none of the
     three holds a record, a CSL-JSON record is read through doi.org's
     content negotiation (`_agency_record`), with `source` and `sources`
     naming that route as `DOI_CSL_SOURCE`, `record_url` the address that
@@ -1402,6 +1652,7 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
             return {"error": f"No metadata found for DOI: {doi}"}
         log.info("metadata: no index holds %s; read a CSL-JSON record through doi.org", doi)
         agency["sources"] = [DOI_CSL_SOURCE]
+        agency["citation_counts"] = {}  # no source gave a count, not even zero
         return agency
 
     # Merge: start with first result, fill gaps from subsequent.
@@ -1413,6 +1664,9 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
             if value and not merged.get(key):
                 merged[key] = value
     merged["sources"] = [r["source"] for r in results]
+    merged["citation_counts"] = {
+        r["source"]: r["citation_count"] for r in results if r.get("citation_count") is not None
+    }
     return merged
 
 
@@ -1429,10 +1683,14 @@ def cmd_references(
     """
     Get the reference list (backward chaining) for a paper.
 
-    Fallback chain: CrossRef → Semantic Scholar → OpenAlex.
-    Results are merged, deduplicated, and truncated to `limit`.
+    Asks CrossRef, Semantic Scholar, and OpenAlex, and takes from each in
+    turn, up to `limit` records (`_take_in_turn`). The order is not the
+    paper's own, and says nothing about importance: a list cut at the limit
+    is a sample.
     """
-    all_papers: list[dict] = []
+    crossref_papers: list[dict] = []
+    s2_papers: list[dict] = []
+    openalex_papers: list[dict] = []
 
     # CrossRef: reference array
     data = _safe_get(
@@ -1457,7 +1715,7 @@ def cmd_references(
             if author:
                 paper["authors"] = [author]
             if paper["title"] or paper["doi"]:
-                all_papers.append(paper)
+                crossref_papers.append(paper)
         log.info("CrossRef: found %d references", len(refs))
 
     # Semantic Scholar: references with metadata
@@ -1479,7 +1737,7 @@ def cmd_references(
         s2_refs = data["references"] or []
         for ref in s2_refs:
             if ref:
-                all_papers.append(_normalise_s2(ref))
+                s2_papers.append(_normalise_s2(ref))
         log.info("S2: found %d references", len(s2_refs))
 
     # OpenAlex: referenced_works list (gives OpenAlex IDs, need to resolve)
@@ -1498,30 +1756,34 @@ def cmd_references(
         all_ref_ids: list[str] = data["referenced_works"] or []
         ref_ids = all_ref_ids[:limit]
         if ref_ids:
-            # OpenAlex batch resolves multiple IDs via the `openalex:` filter.
-            # `per_page` is capped at OPENALEX_PER_PAGE_MAX (200) by the API;
-            # if the user asks for more, page the filter via cursor.
-            id_filter = "|".join(ref_ids)
-            base_params = _polite(
-                {
-                    "filter": f"openalex:{id_filter}",
-                }
-            )
-            results = _openalex_paginate(
-                client,
-                f"{OPENALEX_BASE}/works",
-                base_params,
-                limit=len(ref_ids),
-            )
+            # Resolved in batches, since OpenAlex refuses a filter of more than
+            # OPENALEX_FILTER_VALUES_MAX values. Until 0.4.1 all went in one, so
+            # a limit over 100 resolved none on a paper with more references
+            # than that. A batch that fails costs only its own references.
+            results: list[dict] = []
+            for start in range(0, len(ref_ids), OPENALEX_FILTER_VALUES_MAX):
+                batch = ref_ids[start : start + OPENALEX_FILTER_VALUES_MAX]
+                results.extend(
+                    _openalex_paginate(
+                        client,
+                        f"{OPENALEX_BASE}/works",
+                        _polite({"filter": f"openalex:{'|'.join(batch)}"}),
+                        limit=len(batch),
+                    )
+                )
+            # Back in the order asked for: OpenAlex answers a batch in its own.
+            asked = {work_id: place for place, work_id in enumerate(ref_ids)}
+            results.sort(key=lambda work: asked.get(work.get("id"), len(asked)))
             for work in results:
-                all_papers.append(_normalise_openalex(work))
+                openalex_papers.append(_normalise_openalex(work))
             log.info(
-                "OpenAlex: resolved %d/%d references",
+                "OpenAlex: resolved %d/%d references, of %d listed",
                 len(results),
                 len(ref_ids),
+                len(all_ref_ids),
             )
 
-    return _deduplicate(all_papers)[:limit]
+    return _take_in_turn([crossref_papers, s2_papers, openalex_papers], limit, "references")
 
 
 # ============================================================================
@@ -1614,10 +1876,12 @@ def cmd_search(
     """
     Search for papers by keyword/title across multiple sources.
 
-    Uses CrossRef and OpenAlex for broad coverage. Results are
-    deduplicated and truncated to `limit`.
+    Asks CrossRef and OpenAlex for `limit` results each, and combines them
+    into at most `limit`, ordered by the sum of their rank scores
+    (`_combine_sources`).
     """
-    all_papers: list[dict] = []
+    crossref_papers: list[dict] = []
+    openalex_papers: list[dict] = []
 
     # CrossRef search
     data = _safe_get(
@@ -1633,30 +1897,24 @@ def cmd_search(
     )
     if data and "message" in data:
         for item in data["message"].get("items", []):
-            all_papers.append(_normalise_crossref(item))
+            crossref_papers.append(_normalise_crossref(item))
         log.info(
             "CrossRef: found %d results",
             len(data["message"].get("items", [])),
         )
 
-    # OpenAlex search
-    data = _safe_get(
+    # OpenAlex search, in pages, since it refuses `per_page` over 200.
+    works = _openalex_paginate(
         client,
         f"{OPENALEX_BASE}/works",
-        "openalex",
-        params=_polite(
-            {
-                "search": query,
-                "per_page": str(limit),
-            }
-        ),
+        _polite({"search": query}),
+        limit=limit,
     )
-    if data and "results" in data:
-        for work in data["results"]:
-            all_papers.append(_normalise_openalex(work))
-        log.info("OpenAlex: found %d results", len(data["results"]))
+    for work in works:
+        openalex_papers.append(_normalise_openalex(work))
+    log.info("OpenAlex: found %d results", len(works))
 
-    return _deduplicate(all_papers)[:limit]
+    return _combine_sources([crossref_papers, openalex_papers], limit, "results")
 
 
 # ============================================================================
@@ -2268,6 +2526,17 @@ def _parse_year(value: Any) -> int | None:
 # ============================================================================
 
 
+def _limit(text: str) -> int:
+    """Read a `--limit` value, which must be a whole number of at least 1."""
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be a whole number of at least 1, not {text!r}")
+    return value
+
+
 def main() -> None:
     """Parse arguments and dispatch to the appropriate subcommand."""
     parser = argparse.ArgumentParser(
@@ -2285,7 +2554,7 @@ def main() -> None:
     p_refs.add_argument("doi", help="DOI to get references for")
     p_refs.add_argument(
         "--limit",
-        type=int,
+        type=_limit,
         default=DEFAULT_CITATION_LIMIT,
         help=f"Maximum results (default: {DEFAULT_CITATION_LIMIT})",
     )
@@ -2295,7 +2564,7 @@ def main() -> None:
     p_cites.add_argument("doi", help="DOI to get citations for")
     p_cites.add_argument(
         "--limit",
-        type=int,
+        type=_limit,
         default=DEFAULT_CITATION_LIMIT,
         help=f"Maximum results (default: {DEFAULT_CITATION_LIMIT})",
     )
@@ -2305,7 +2574,7 @@ def main() -> None:
     p_search.add_argument("query", help="Search query")
     p_search.add_argument(
         "--limit",
-        type=int,
+        type=_limit,
         default=DEFAULT_SEARCH_LIMIT,
         help=f"Maximum results (default: {DEFAULT_SEARCH_LIMIT})",
     )
@@ -2318,7 +2587,7 @@ def main() -> None:
     p_oa.add_argument("doi", help="DOI to get citing papers for")
     p_oa.add_argument(
         "--limit",
-        type=int,
+        type=_limit,
         default=DEFAULT_CITATION_LIMIT,
         help=f"Maximum results (default: {DEFAULT_CITATION_LIMIT})",
     )
