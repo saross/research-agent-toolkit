@@ -20,6 +20,24 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
 
 import lit_search  # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def _no_openalex_key(monkeypatch):
+    """
+    Run every test without an OpenAlex key, whatever the shell has set.
+
+    Paging differs with and without one, so a test about the cursor sets a
+    key of its own (`with_openalex_key`).
+    """
+    monkeypatch.setattr(lit_search, "OPENALEX_API_KEY", "")
+
+
+@pytest.fixture
+def with_openalex_key(monkeypatch, _no_openalex_key):
+    """Give the helper an invented OpenAlex key, so that it pages by cursor."""
+    monkeypatch.setattr(lit_search, "OPENALEX_API_KEY", "an-invented-key")
+
+
 # ============================================================================
 # Fixtures: realistic API response payloads
 # ============================================================================
@@ -944,6 +962,7 @@ def _openalex_work(idx: int, citations: int = 0) -> dict:
     }
 
 
+@pytest.mark.usefixtures("with_openalex_key")
 class TestOpenAlexCursorPagination:
     """
     D-M6 pin: OpenAlex cursor pagination must use the API's documented
@@ -1080,6 +1099,7 @@ class TestOpenAlexCursorPagination:
         assert results == []
 
 
+@pytest.mark.usefixtures("with_openalex_key")
 class TestCitationsLimitHonoured:
     """
     D-M6 pin: cmd_citations must return more than 50 results when the
@@ -1119,6 +1139,7 @@ class TestCitationsLimitHonoured:
         assert len(result) == 100
 
 
+@pytest.mark.usefixtures("with_openalex_key")
 class TestOpenAlexCitedByLimitHonoured:
     """
     D-M6 pin: cmd_openalex_cited_by must paginate beyond the first 50.
@@ -1306,6 +1327,258 @@ class TestDedupeMergesAcrossPageBoundaries:
         assert len(merged) == 1
         assert merged[0]["s2_id"] == "S2-XYZ"
         assert merged[0]["abstract"] == "Abstract from CrossRef"
+
+
+# ============================================================================
+# 0.4.1: results that one source alone found, and records with no DOI
+#
+# `cmd_search` and `cmd_references` appended one source's records after
+# another's, deduplicated, and cut at the limit. A full page from CrossRef
+# therefore pushed out every record that only OpenAlex had found, without a
+# word (seen in real runs on 8 and 19 December 2026). Every DOI, title, and
+# identifier below is invented.
+# ============================================================================
+
+
+def _crossref_item(name: str) -> dict:
+    """A CrossRef search item whose DOI and title are built from `name`."""
+    return {"DOI": f"10.1234/{name}", "title": [name], "author": []}
+
+
+def _openalex_item(name: str, with_doi: bool = True) -> dict:
+    """An OpenAlex work whose DOI, if it has one, and title are built from `name`."""
+    return {
+        "id": f"https://openalex.org/{name}",
+        "doi": f"https://doi.org/10.1234/{name}" if with_doi else None,
+        "display_name": name,
+        "authorships": [],
+    }
+
+
+def _titles(papers: list[dict]) -> list[str]:
+    """The titles of `papers`, in order."""
+    return [paper["title"] for paper in papers]
+
+
+class TestSearchKeepsEverySource:
+    """Each source keeps its share of the places when the list is cut."""
+
+    @staticmethod
+    def _search(crossref: list[str], openalex: list[dict], limit: int) -> list[dict]:
+        """Run `cmd_search` on the given CrossRef names and OpenAlex works."""
+        with patch.object(lit_search, "_safe_get") as mock_get:
+            mock_get.side_effect = [
+                {"message": {"items": [_crossref_item(name) for name in crossref]}},
+                {"results": openalex},
+            ]
+            return lit_search.cmd_search("a query", MagicMock(), limit=limit)
+
+    def test_a_full_crossref_page_does_not_push_out_openalex(self):
+        """The fault itself: ten from each source, none shared, a limit of ten."""
+        result = self._search(
+            [f"c{i}" for i in range(10)], [_openalex_item(f"o{i}") for i in range(10)], 10
+        )
+        assert _titles(result) == ["c0", "o0", "c1", "o1", "c2", "o2", "c3", "o3", "c4", "o4"]
+
+    def test_a_paper_both_sources_found_comes_first(self):
+        """Agreement counts: a shared paper outranks one that a single source put first."""
+        result = self._search(
+            ["c0", "c1", "shared"], [_openalex_item("o0"), _openalex_item("shared")], 2
+        )
+        assert _titles(result) == ["shared", "c0"]
+        assert sorted(result[0]["sources"]) == ["crossref", "openalex"]
+
+    def test_a_record_without_a_doi_keeps_its_rank(self):
+        """A first-ranked work with no DOI isn't moved behind every record that has one."""
+        result = self._search(
+            ["c0", "c1", "c2"], [_openalex_item("no-doi", with_doi=False), _openalex_item("o1")], 3
+        )
+        assert _titles(result) == ["c0", "no-doi", "c1"]
+
+    def test_one_source_failing_leaves_the_other_whole(self):
+        """With OpenAlex down, CrossRef's order and number are unchanged."""
+        with patch.object(lit_search, "_safe_get") as mock_get:
+            mock_get.side_effect = [
+                {"message": {"items": [_crossref_item(f"c{i}") for i in range(5)]}},
+                None,
+            ]
+            result = lit_search.cmd_search("a query", MagicMock(), limit=5)
+        assert _titles(result) == ["c0", "c1", "c2", "c3", "c4"]
+
+    def test_a_repeat_within_one_source_is_not_agreement(self):
+        """The same DOI twice in one source's list counts once, at its better rank."""
+        result = self._search(["c0", "twice", "twice", "c3"], [_openalex_item("o0")], 4)
+        assert _titles(result) == ["c0", "o0", "twice", "c3"]
+
+    def test_the_log_says_how_many_were_cut(self, caplog):
+        """A list cut short says so, with the number found, so a gap is never silent."""
+        with caplog.at_level("INFO"):
+            self._search(["c0", "c1"], [_openalex_item("o0"), _openalex_item("o1")], 3)
+        assert "kept 3 of 4" in caplog.text
+
+    def test_the_log_is_quiet_when_nothing_was_cut(self, caplog):
+        """No such line when every record found is returned."""
+        with caplog.at_level("INFO"):
+            self._search(["c0"], [_openalex_item("o0")], 10)
+        assert "kept" not in caplog.text
+
+    def test_two_sources_without_dois_stay_apart(self):
+        """Works with no DOI are never taken for one another, whichever rank they hold."""
+        nameless = [_openalex_item("x", with_doi=False), _openalex_item("y", with_doi=False)]
+        assert sorted(_titles(self._search(["c0"], nameless, 5))) == ["c0", "x", "y"]
+
+    def test_crossrefs_fields_win_on_a_shared_paper(self):
+        """The earlier source's title stands, even where the later one ranked it higher."""
+        openalex = {**_openalex_item("shared"), "display_name": "OpenAlex's title"}
+        result = self._search(["c0", "shared"], [openalex], 5)
+        assert _titles(result) == ["shared", "c0"]
+
+
+class TestLargeLimitsReachOpenAlex:
+    """A limit over 200 takes several pages, in a form OpenAlex accepts."""
+
+    @staticmethod
+    def _run(limit: int, available: int) -> tuple[list[dict], list[dict]]:
+        """
+        Page through `available` works, as OpenAlex would hand them out.
+
+        Returns:
+            The parameters of each request, and the works returned.
+        """
+        requests: list[dict] = []
+
+        def answer(client, url, source, params=None):
+            requests.append(params)
+            size = int(params["per_page"])
+            if "page" in params:
+                start = (int(params["page"]) - 1) * size
+            else:
+                start = 0 if params["cursor"] == "*" else int(params["cursor"])
+            end = min(start + size, available)
+            works = [_openalex_item(f"o{i}") for i in range(start, end)]
+            return {"results": works, "meta": {"next_cursor": str(end)}}
+
+        with patch.object(lit_search, "_safe_get", side_effect=answer):
+            works = lit_search._openalex_paginate(MagicMock(), "http://test/works", {}, limit)
+        return requests, works
+
+    def test_without_a_key_pages_are_numbered_and_all_one_size(self):
+        """OpenAlex answers HTTP 401 to a cursor past the first page without a key."""
+        requests, works = self._run(limit=250, available=1000)
+        assert [(r["page"], r["per_page"]) for r in requests] == [("1", "200"), ("2", "200")]
+        assert not any("cursor" in r for r in requests)
+        assert [w["display_name"] for w in works] == [f"o{i}" for i in range(250)]
+
+    @pytest.mark.usefixtures("with_openalex_key")
+    def test_with_a_key_the_cursor_is_followed(self):
+        requests, works = self._run(limit=250, available=1000)
+        assert [(r["cursor"], r["per_page"]) for r in requests] == [("*", "200"), ("200", "50")]
+        assert [w["display_name"] for w in works] == [f"o{i}" for i in range(250)]
+
+    def test_a_short_page_is_the_last(self):
+        requests, works = self._run(limit=500, available=230)
+        assert len(requests) == 2
+        assert len(works) == 230
+
+    def test_numbered_pages_stop_at_10_000_and_say_so(self, caplog):
+        with caplog.at_level("WARNING"):
+            requests, works = self._run(limit=10_100, available=20_000)
+        assert (len(requests), len(works)) == (50, 10_000)
+        assert "OPENALEX_API_KEY" in caplog.text
+
+    def test_a_failed_page_keeps_the_pages_before_it(self):
+        """The first page's results survive the second one failing."""
+        first = {"results": [_openalex_item(f"o{i}") for i in range(200)], "meta": {}}
+        with patch.object(lit_search, "_safe_get", side_effect=[first, None]):
+            works = lit_search._openalex_paginate(MagicMock(), "http://test/works", {}, 300)
+        assert len(works) == 200
+
+
+class TestDeduplicateKeepsOrder:
+    """`_deduplicate` keeps records where they first appeared."""
+
+    def test_records_without_a_doi_are_not_moved_to_the_end(self):
+        papers = [
+            {"doi": None, "title": "first", "source": "crossref"},
+            {"doi": "10.1234/a", "title": "second", "source": "crossref"},
+            {"doi": "", "title": "third", "source": "crossref"},
+            {"doi": "10.1234/A", "title": "second again", "source": "openalex"},
+            {"doi": "10.1234/b", "title": "fourth", "source": "openalex"},
+        ]
+        assert _titles(lit_search._deduplicate(papers)) == ["first", "second", "third", "fourth"]
+
+
+class TestReferencesKeepsEverySource:
+    """A long reference list is cut fairly, and OpenAlex is asked in batches it accepts."""
+
+    def test_a_long_crossref_list_does_not_push_out_the_others(self):
+        """Every source is represented when the list is cut at the limit."""
+        crossref = [{"DOI": f"10.1234/c{i}", "article-title": f"c{i}"} for i in range(6)]
+        s2 = [
+            {"paperId": f"s{i}", "title": f"s{i}", "externalIds": {"DOI": f"10.1234/s{i}"}}
+            for i in range(6)
+        ]
+        with patch.object(lit_search, "_safe_get") as mock_get:
+            mock_get.side_effect = [
+                {"message": {"reference": crossref}},
+                {"references": s2},
+                {"referenced_works": [f"https://openalex.org/W{i}" for i in range(6)]},
+                {"results": [_openalex_item(f"o{i}") for i in range(6)]},
+            ]
+            result = lit_search.cmd_references("10.1234/x", MagicMock(), limit=6)
+        assert _titles(result) == ["c0", "s0", "o0", "c1", "s1", "o1"]
+
+    @staticmethod
+    def _ask(
+        count: int, limit: int, refuse: str | None = None
+    ) -> tuple[list[list[str]], list[dict]]:
+        """
+        Run `cmd_references` on a paper with `count` OpenAlex references.
+
+        Args:
+            count: how many `referenced_works` the paper has.
+            limit: the limit asked for.
+            refuse: an OpenAlex ID; the batch that holds it fails.
+
+        Returns:
+            The OpenAlex IDs asked for, one list per request, and the records
+            returned.
+        """
+        batches: list[list[str]] = []
+
+        def answer(client, url, source, params=None):
+            if source == "crossref":
+                return {"message": {}}
+            if source == "s2":
+                return None
+            if "/works/doi:" in url:
+                return {"referenced_works": [f"https://openalex.org/W{i}" for i in range(count)]}
+            ids = [name.rsplit("/", 1)[-1] for name in params["filter"].split("|")]
+            batches.append(ids)
+            if refuse in ids:
+                return None
+            return {"results": [_openalex_item(name) for name in ids], "meta": {}}
+
+        with patch.object(lit_search, "_safe_get", side_effect=answer):
+            return batches, lit_search.cmd_references("10.1234/x", MagicMock(), limit=limit)
+
+    def test_openalex_is_never_sent_more_than_100_ids(self):
+        """OpenAlex answers HTTP 400 to 101 values or more; 120 used to resolve none."""
+        batches, result = self._ask(count=176, limit=120)
+        assert [len(batch) for batch in batches] == [100, 20]
+        assert batches[0][0] == "W0" and batches[1][0] == "W100"
+        assert len(result) == 120
+
+    def test_the_log_gives_the_papers_own_total(self, caplog):
+        """The references OpenAlex lists beyond the limit are counted, not hidden."""
+        with caplog.at_level("INFO"):
+            self._ask(count=176, limit=120)
+        assert "resolved 120/120 references, of 176 listed" in caplog.text
+
+    def test_one_batch_failing_keeps_the_others(self):
+        """The references in the batches that answered are still returned."""
+        _, result = self._ask(count=176, limit=176, refuse="W3")
+        assert _titles(result) == [f"W{i}" for i in range(100, 176)]
 
 
 # ============================================================================
