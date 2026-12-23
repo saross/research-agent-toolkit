@@ -23,7 +23,8 @@ Usage:
     python3 verification-log.py VERIFIER CORRECTIONS_FILE LABEL
 
 The plugin supplies the three arguments: the verifier's name, the path to the
-run's `corrections.jsonl`, and a short label for the run.
+run's `corrections.jsonl`, and a short label for the run. If the verifier
+failed, the second is the path to an empty file instead, named for the reason.
 
 Where the log goes: `proposer-verifier/verification-log.tsv` under
 `$XDG_STATE_HOME`, or under `~/.local/state`. To keep it elsewhere, set the
@@ -327,7 +328,9 @@ def main(argv: list[str]) -> int:
         if not corrections.is_file():
             print(f"verification log: no such file: {corrections}", file=sys.stderr)
             return 2
-        text = corrections.read_text(encoding="utf-8-sig", errors="replace")
+        # A stand-in has to be empty to the last byte, so a byte order mark isn't passed over.
+        coding = "utf-8" if STAND_IN.fullmatch(corrections.name) else "utf-8-sig"
+        text = corrections.read_text(encoding=coding, errors="replace")
         counts = tally(text, corrections.name)
         run, iteration = split_label(label)
         cells = {"source": source, "run": run, "iteration": iteration, **counts}

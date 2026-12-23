@@ -161,6 +161,14 @@ def test_the_reasons_are_those_the_example_knows(name: str) -> None:
     assert known is not None and known.group(1).split("|") == REASONS
 
 
+def test_a_missing_summary_is_no_failed_run() -> None:
+    """The dataset loop's verdict is counted, and `verdict.md` only explains it."""
+    text = _flat(_command("data-profile-iterate.md"))
+    assert (
+        "If there is no `verdict.md`, say so in the final report. That alone is no failed" in text
+    )
+
+
 @pytest.mark.parametrize("name", LOOPS[1:])
 def test_two_runs_never_share_a_folder(name: str) -> None:
     """These two loops name the folder by the second, so making it must fail if it is there."""
@@ -200,7 +208,7 @@ def test_a_loop_records_every_verdict_and_every_failed_verifier(name: str, usabl
 def test_a_failed_run_never_gets_the_verifiers_own_file(name: str) -> None:
     step = _flat(_step(name))
     assert "Never give the command the verifier's file for a failed run" in step
-    assert "because it is there already, the run is recorded" in step
+    assert "it is there already, someone has begun to record this run, so skip the step" in step
 
 
 @pytest.mark.parametrize("name", LOOPS)
@@ -237,8 +245,19 @@ def test_a_single_round_is_led_to_the_step_and_not_past_it(name: str, passage: s
 @pytest.mark.parametrize(
     ("name", "way_out", "record"),
     [
-        ("lit-scout.md", "### Step 4b: if verification fails", "do Step 5 first"),
+        ("lit-scout.md", "### Step 4b: if verification fails", "Do Step 5 first"),
+        ("lit-scout.md", "`VERDICT` line, verification has failed.", "Do Step 5 first"),
         ("lit-scout.md", "| The verifier errors |", "Step 4b, above, which records the run"),
+        (
+            "prior-art-scout-iterate.md",
+            "If it exits with an error, the verifier's run has failed",
+            "Skip Step G: go straight to Step G2 with the reason `incomplete`",
+        ),
+        (
+            "data-profile-iterate.md",
+            "If it returns an error, or doesn't return in time",
+            "skip Step C: go straight to Step C2",
+        ),
         ("lit-scout-verify.md", "- **Failure**:", "do Step 4 first"),
         ("lit-scout-iterate.md", "- **It fails again.**", "record the run first (Step G2)"),
         ("lit-scout-iterate.md", "If it still fails, treat that", "go from here to Step G2"),

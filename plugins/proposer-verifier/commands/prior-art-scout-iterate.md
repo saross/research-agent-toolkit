@@ -141,6 +141,10 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/loop_tools.py" extract \
   "${ITERATE_ROOT}/iter-${N}/corrections.jsonl"
 ```
 
+If it exits with an error, the verifier's run has failed, whatever file is
+there. Skip Step G: go straight to Step G2 with the reason `incomplete`, and
+then stop as in G.0.
+
 #### Step G — Read the verdict
 
 ```bash
@@ -207,8 +211,9 @@ The empty file stands in for the verifier's own, and its name says why the
 run failed. Never give the command the verifier's file for a failed run,
 however sound the file looks: the record would show a run that succeeded.
 `set -C` keeps the shell from writing over a file. If the stand-in can't be
-made because it is there already, the run is recorded, so leave it at that. If
-it can't be made for another reason, say so in one line and skip this step.
+made because it is there already, someone has begun to record this run, so
+skip the step. If it can't be made for another reason, say so in one line and
+skip the step.
 
 The label is a folder or file name, never the user's request or any
 text from the report. This step is a record only. It never changes the

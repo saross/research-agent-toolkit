@@ -312,6 +312,15 @@ def test_a_failed_verifier_is_recorded_with_the_reason(tmp_path: Path, reason: s
     assert f"\titeration=0\tfile=failed\treason={reason}\tchecked=0\tpass=0\t" in row
 
 
+def test_a_stand_in_has_to_be_empty_to_the_last_byte(tmp_path: Path) -> None:
+    """A byte order mark is dropped from a verdicts file, but here it means that somebody wrote."""
+    (tmp_path / "verifier-failed-error.jsonl").write_bytes(b"\xef\xbb\xbf")
+    log = tmp_path / "log.tsv"
+    arguments = ("lit-scout-verifier", "verifier-failed-error.jsonl", "x")
+    assert program(tmp_path, *arguments, PROPOSER_VERIFIER_LOG=str(log)).returncode == 0
+    assert "\tfile=damaged\treason=error\t" in log.read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("text", ["\n", verdict("a", "pass"), "not JSON"])
 def test_a_stand_in_with_something_in_it_is_never_a_sound_run(text: str) -> None:
     counts = example.tally(text, "verifier-failed-error.jsonl")

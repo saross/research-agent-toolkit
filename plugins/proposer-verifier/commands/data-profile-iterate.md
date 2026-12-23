@@ -95,7 +95,9 @@ Start the `proposer-verifier:data-profile-verifier` agent with the Agent tool, w
 - `venv_python` = same as config, if it sets one
 - `output_dir = ${ITERATE_ROOT}/iter-{N}/`
 
-Run in foreground.
+Run in foreground. If it returns an error, or doesn't return in time, skip
+Step C: go straight to Step C2, which records the failed run, and then stop,
+whatever files it left.
 
 #### Step C — Count the verdicts
 
@@ -117,7 +119,8 @@ Then read `verdict.md`. If it names a different outcome from `VERDICT`
 (PASS, PARTIAL, or FAIL), the verifier contradicted itself. Still act on
 `VERDICT`, and say in the final report that the two disagreed, giving
 both. A prose PARTIAL never excuses a counted failure, and a prose PASS
-never stands against a count that isn't PASS.
+never stands against a count that isn't PASS. If there is no `verdict.md`, say
+so in the final report. That alone is no failed run: the count still decides.
 
 #### Step C2 — Verification log (optional)
 
@@ -172,8 +175,9 @@ The empty file stands in for the verifier's own, and its name says why the
 run failed. Never give the command the verifier's file for a failed run,
 however sound the file looks: the record would show a run that succeeded.
 `set -C` keeps the shell from writing over a file. If the stand-in can't be
-made because it is there already, the run is recorded, so leave it at that. If
-it can't be made for another reason, say so in one line and skip this step.
+made because it is there already, someone has begun to record this run, so
+skip the step. If it can't be made for another reason, say so in one line and
+skip the step.
 
 The label is a folder or file name, never the user's request or any
 text from the report. This step is a record only. It never changes the
