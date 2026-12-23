@@ -356,11 +356,12 @@ class TestMetadata:
 
 class TestMetadataCitationCounts:
     """
-    `metadata` gives each source's citation count, as well as the one it picked.
+    `metadata` gives each source's citation count, and the largest as `citation_count`.
 
-    The sources count differently, and the one picked depends on which of them
-    answered. In real runs on 8 December 2026 a count changed between two
-    calls, which a verifier could take for an error in the row.
+    The sources count differently. In real runs on 8 December 2026 a count
+    changed between two calls, which a verifier could take for an error in the
+    row: in 0.5.0 and earlier the one picked was the first that wasn't zero, so it
+    depended on which source came first and on which of them answered.
     """
 
     OPENALEX = {"id": "https://openalex.org/W1", "display_name": "A title", "cited_by_count": 41}
@@ -373,8 +374,34 @@ class TestMetadataCitationCounts:
 
     def test_every_sources_count_is_given(self):
         picked, counts = self._counts(CROSSREF_WORK, S2_PAPER, self.OPENALEX)
-        assert picked == 37
+        assert picked == 41
         assert counts == {"crossref": 37, "s2": 35, "openalex": 41}
+
+    def test_a_lower_crossref_count_gives_way_to_openalexs(self):
+        """CrossRef is asked first, but its count wins only when it is the largest."""
+        assert self._counts(CROSSREF_WORK, None, self.OPENALEX)[0] == 41
+
+    def test_a_zero_from_crossref_gives_the_largest_of_the_others(self):
+        uncited = {**CROSSREF_WORK["message"], "is-referenced-by-count": 0}
+        picked, counts = self._counts({"message": uncited}, S2_PAPER, self.OPENALEX)
+        assert picked == 41
+        assert counts == {"crossref": 0, "s2": 35, "openalex": 41}
+
+    def test_the_count_does_not_depend_on_which_source_holds_it(self):
+        """The same counts, held by other sources, give the same answer."""
+        crossref_high = {**CROSSREF_WORK["message"], "is-referenced-by-count": 41}
+        openalex_low = {**self.OPENALEX, "cited_by_count": 37}
+        assert self._counts({"message": crossref_high}, S2_PAPER, openalex_low)[0] == 41
+        assert self._counts(CROSSREF_WORK, S2_PAPER, self.OPENALEX)[0] == 41
+
+    def test_merged_records_take_the_largest_count_in_any_order(self):
+        """`_deduplicate`, and so `search`, `references`, and `citations`, use the same rule."""
+        records = [
+            {"doi": "10.1234/x", "citation_count": count, "source": source}
+            for count, source in ((37, "crossref"), (0, "s2"), (41, "openalex"))
+        ]
+        for order in itertools.permutations(records):
+            assert lit_search._deduplicate(list(order))[0]["citation_count"] == 41
 
     def test_a_source_that_did_not_answer_is_left_out(self):
         picked, counts = self._counts(None, None, self.OPENALEX)
@@ -391,6 +418,55 @@ class TestMetadataCitationCounts:
         """Zero is an answer, unlike no answer."""
         uncited = {**self.OPENALEX, "cited_by_count": 0}
         assert self._counts(CROSSREF_WORK, None, uncited)[1] == {"crossref": 37, "openalex": 0}
+
+
+class TestYears:
+    """
+    CrossRef's year is its `issued` year, and `metadata` gives each source's.
+
+    CrossRef's REST API documentation defines `issued` as the earliest of
+    `published-print` and `published-online`. In 0.5.0 and earlier the print
+    year came first, so a paper online in 2019 and in print in 2021 was given
+    2021 by CrossRef and 2019 by the other indexes.
+    """
+
+    @staticmethod
+    def _year(**dates: int) -> int | None:
+        """The year `_normalise_crossref` gives a record with these dates, by field name."""
+        raw = {field.replace("_", "-"): {"date-parts": [[year]]} for field, year in dates.items()}
+        return lit_search._normalise_crossref(raw)["year"]
+
+    @staticmethod
+    def _metadata(*answers) -> dict:
+        """Run `cmd_metadata` on CrossRef's, Semantic Scholar's, and OpenAlex's answers."""
+        with patch.object(lit_search, "_safe_get", side_effect=answers):
+            return lit_search.cmd_metadata("10.1371/journal.pcbi.1009041", MagicMock())
+
+    def test_issued_comes_before_the_print_date(self):
+        assert self._year(published_print=2021, published_online=2019, issued=2019) == 2019
+
+    def test_a_record_with_only_a_print_date_keeps_its_year(self):
+        assert self._year(published_print=2021) == 2021
+
+    def test_without_issued_the_online_date_comes_before_print(self):
+        assert self._year(published_print=2021, published_online=2019) == 2019
+
+    def test_metadata_gives_each_sources_year(self):
+        online_first = {**CROSSREF_WORK["message"], "issued": {"date-parts": [[2020, 12, 1]]}}
+        s2_later = {**S2_PAPER, "year": 2022}
+        record = self._metadata({"message": online_first}, s2_later, OPENALEX_WORK)
+        assert record["year"] == 2020
+        assert record["year_by_source"] == {"crossref": 2020, "s2": 2022, "openalex": 2021}
+
+    def test_a_source_without_a_year_is_left_out(self):
+        undated = {**OPENALEX_WORK, "publication_year": None}
+        assert self._metadata(None, S2_PAPER, undated)["year_by_source"] == {"s2": 2021}
+
+    def test_a_record_through_doi_org_gives_its_own_year(self):
+        agency = {"title": "T", "doi": "10.1234/x", "year": 2026, "citation_count": None}
+        with patch.object(lit_search, "_agency_record", return_value=agency):
+            record = self._metadata(None, None, None)
+        assert record["year_by_source"] == {lit_search.DOI_CSL_SOURCE: 2026}
 
 
 class TestReferences:

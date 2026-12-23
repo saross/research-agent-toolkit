@@ -90,6 +90,16 @@ def test_the_agents_write_to_the_path_they_are_given(name: str) -> None:
     assert "return a short message, not the" in _flat(text)
 
 
+@pytest.mark.parametrize(
+    ("name", "folder"), [("lit-scout.md", "scout-work"), ("lit-scout-verifier.md", "verifier-work")]
+)
+def test_the_agents_keep_working_files_in_the_run_folder(name: str, folder: str) -> None:
+    """Not under /tmp, which a restart clears, and one folder per run, never shared."""
+    text = _flat((PLUGIN / "agents" / name).read_text())
+    assert "/tmp/" not in text
+    assert f"folder named `{folder}` inside the folder that holds `output_path`" in text
+
+
 def test_the_users_library_commands_are_given_ten_minutes() -> None:
     """The default of two minutes can stop an import after it has created items."""
     scout = _flat((PLUGIN / "agents" / "lit-scout.md").read_text())

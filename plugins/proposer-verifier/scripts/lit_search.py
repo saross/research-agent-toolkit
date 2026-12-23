@@ -1084,9 +1084,14 @@ def _normalise_crossref(raw: dict) -> dict[str, Any]:
         elif name:
             authors.append(name)
 
-    # Year: CrossRef nests dates oddly; values can be None
+    # Year: `issued` first, which CrossRef's REST API documentation defines
+    # as the earliest of `published-print` and `published-online`; then
+    # online, then print, for a record without it. In 0.5.0 and earlier print
+    # came first, so a paper online in 2019 and in print in 2021 got 2021
+    # here and 2019 from the other indexes. CrossRef nests dates oddly;
+    # values can be None.
     year = None
-    for date_field in ("published-print", "published-online", "issued"):
+    for date_field in ("issued", "published-online", "published-print"):
         date_obj = raw.get(date_field)
         if not isinstance(date_obj, dict):
             continue
@@ -1356,6 +1361,10 @@ def _merge_paper_records(base: dict, extra: dict) -> dict:
     used by `cmd_metadata` (truthiness check, so empty lists / zero counts
     can be filled in by populated values from other sources).
 
+    `citation_count` is the exception: it is the largest count of the two,
+    as in `cmd_metadata`, so the result doesn't depend on which record came
+    first. In 0.5.0 and earlier it was the first that wasn't zero.
+
     `sources` is accumulated as a list so the merged record records every
     upstream that contributed.
     """
@@ -1366,6 +1375,9 @@ def _merge_paper_records(base: dict, extra: dict) -> dict:
             continue
         if value and not merged.get(key):
             merged[key] = value
+    counts = [r["citation_count"] for r in (base, extra) if r.get("citation_count") is not None]
+    if counts:
+        merged["citation_count"] = max(counts)
 
     # Track all contributing sources. Promote `source` to `sources` list.
     sources: list[str] = []
@@ -1595,13 +1607,19 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
     Tries CrossRef first, then Semantic Scholar, then OpenAlex, and merges
     their results to produce the most complete record. The sources count
     citations differently, so `citation_counts` gives each one's own count;
-    `citation_count` is the first that isn't zero. When none of the
-    three holds a record, a CSL-JSON record is read through doi.org's
-    content negotiation (`_agency_record`), with `source` and `sources`
-    naming that route as `DOI_CSL_SOURCE`, `record_url` the address that
-    answered, and `requested_doi`, `doi_check`, and `doi_check_note` saying
-    whether the record names the DOI asked for; it has no citation count.
-    Only when that fails too is the result "No metadata found".
+    `citation_count` is the largest of them, whatever the order of the
+    sources (in 0.5.0 and earlier, the first that wasn't zero, CrossRef's
+    before the others'). It can still change when a source doesn't answer.
+    The sources can differ on the year too: `year` is the first source's
+    that has one (for CrossRef, its `issued` year; see
+    `_normalise_crossref`), and `year_by_source` gives each one's own. When
+    none of the three holds a record, a CSL-JSON record is read through
+    doi.org's content negotiation (`_agency_record`), with `source` and
+    `sources` naming that route as `DOI_CSL_SOURCE`, `record_url` the
+    address that answered, and `requested_doi`, `doi_check`, and
+    `doi_check_note` saying whether the record names the DOI asked for; it
+    has no citation count. Only when that fails too is the result "No
+    metadata found".
     """
     results = []
 
@@ -1653,6 +1671,8 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
         log.info("metadata: no index holds %s; read a CSL-JSON record through doi.org", doi)
         agency["sources"] = [DOI_CSL_SOURCE]
         agency["citation_counts"] = {}  # no source gave a count, not even zero
+        year = agency.get("year")
+        agency["year_by_source"] = {DOI_CSL_SOURCE: year} if year is not None else {}
         return agency
 
     # Merge: start with first result, fill gaps from subsequent.
@@ -1666,6 +1686,12 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
     merged["sources"] = [r["source"] for r in results]
     merged["citation_counts"] = {
         r["source"]: r["citation_count"] for r in results if r.get("citation_count") is not None
+    }
+    # The largest count, not the first: the gap-fill above would keep
+    # CrossRef's whenever it isn't zero.
+    merged["citation_count"] = max(merged["citation_counts"].values(), default=None)
+    merged["year_by_source"] = {
+        r["source"]: r["year"] for r in results if r.get("year") is not None
     }
     return merged
 
