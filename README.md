@@ -200,7 +200,20 @@ run's `corrections.jsonl`, and a short label made from a folder or file name (ne
 query). Each line of `corrections.jsonl` is one checked claim, with its `status` and, for a
 failure, a `failure_type` such as `confabulation`. Counting those over time tells you how often
 the first agent's claims fail checking, which is the evidence for whether verification is
-earning its cost in your own work. A failure of this command never changes a run's verdict.
+earning its cost in your own work. A failure of this command never changes a run's verdict. The
+plugin doesn't run it when it can't use the verifier's verdicts, for example because the file is
+empty or damaged, so those runs leave no record.
+
+**An example.**
+[`plugins/proposer-verifier/examples/verification-log.py`](plugins/proposer-verifier/examples/verification-log.py)
+is a working command. Each time it runs, it adds one row to
+`~/.local/state/proposer-verifier/verification-log.tsv` (or the same path under `$XDG_STATE_HOME`,
+if that is set): how many claims got each status, how many failures were confabulations, and which
+iteration it was, so that you can count first passes alone. It records counts, never a claim's
+text, and needs only Python. Copy it somewhere of your own, read it, and set
+`verification_log_command` to `python3` followed by its full path. To keep the log elsewhere, set
+the environment variable `PROPOSER_VERIFIER_LOG` to the full path of a file. The top of the script
+describes the row.
 
 ### Optional: run a dataset profile on another machine
 
