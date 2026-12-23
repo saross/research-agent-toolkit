@@ -215,6 +215,9 @@ def test_a_loop_records_the_run_before_it_acts(name: str) -> None:
 @pytest.mark.parametrize("name", SINGLE)
 def test_a_single_round_records_a_failure_too(name: str) -> None:
     assert "run it once, whether verification succeeded or failed" in _flat(_step(name))
+    assert re.search(
+        r"\*\*If verification failed\*\* \(Step (4b|3)\), run this instead:", _flat(_step(name))
+    )
 
 
 @pytest.mark.parametrize(
