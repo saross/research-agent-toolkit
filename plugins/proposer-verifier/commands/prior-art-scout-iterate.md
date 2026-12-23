@@ -47,8 +47,11 @@ about content lives inside the agents.
 
 ```bash
 ITERATE_ROOT="/tmp/prior-art-scout-iterate-$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$ITERATE_ROOT"
+mkdir "$ITERATE_ROOT"
 ```
+
+If `mkdir` says that the folder is there already, another run started in the
+same second: run both lines again. Two runs must never share a folder.
 
 Each iteration writes to `${ITERATE_ROOT}/iter-{N}/`. Initialise
 the no-progress tracker: `LAST_FAIL_SET=""`.
@@ -138,6 +141,10 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/loop_tools.py" extract \
   "${ITERATE_ROOT}/iter-${N}/corrections.jsonl"
 ```
 
+If it exits with an error, the verifier's run has failed, whatever file is
+there. Skip Step G: go straight to Step G2 with the reason `incomplete`, and
+then stop as in G.0.
+
 #### Step G — Read the verdict
 
 ```bash
@@ -170,16 +177,43 @@ else, which reads as a dollar sign, an opening brace, the words
 case skip this step and say nothing about it. Any other line is the
 user's command.
 
-If it is set, run it once in each iteration, straight after the count and
-**before acting on the verdict**, for every `VERDICT` except `INVALID`.
-Every run is logged this way, whether it passes, fails, or stops, so that
-the record isn't made of failures alone. It takes three arguments: the
-verifier's name, the verdicts file, and a short label for the run:
+If it is set, run it **once** in each iteration, straight after the count and
+**before acting on the verdict**, whether the verifier succeeded or failed. A
+record that left out the failures would hide how often the verifier itself
+fails. Only a run whose verifier never started has nothing to record. The
+command takes three arguments: the verifier's name, a verdicts file, and a
+short label for the run.
+
+**If the verifier gave verdicts that you can act on**, whatever they say (any
+`VERDICT` but `INVALID`):
 
 ```bash
 <the command, exactly as given> prior-art-scout-verifier \
   "${ITERATE_ROOT}/iter-${N}/corrections.jsonl" "$(basename "${ITERATE_ROOT}")-iter-${N}"
 ```
+
+**If the verifier failed**, run this instead, before you stop:
+
+```bash
+( set -C; : > "${ITERATE_ROOT}/iter-${N}/verifier-failed-REASON.jsonl" ) \
+  && <the command, exactly as given> prior-art-scout-verifier \
+    "${ITERATE_ROOT}/iter-${N}/verifier-failed-REASON.jsonl" "$(basename "${ITERATE_ROOT}")-iter-${N}"
+```
+
+`REASON` is one word, the first of these that applies:
+
+- `error`: it returned an error.
+- `timeout`: it didn't return in time.
+- `incomplete`: the extraction in Step F failed.
+- `invalid`: the count printed `VERDICT=INVALID`, or no `VERDICT` line.
+
+The empty file stands in for the verifier's own, and its name says why the
+run failed. Never give the command the verifier's file for a failed run,
+however sound the file looks: the record would show a run that succeeded.
+`set -C` keeps the shell from writing over a file. If the stand-in can't be
+made because it is there already, someone has begun to record this run, so
+skip the step. If it can't be made for another reason, say so in one line and
+skip the step.
 
 The label is a folder or file name, never the user's request or any
 text from the report. This step is a record only. It never changes the
@@ -317,8 +351,8 @@ MIT, Apache-2.0, BSD, CC-BY 4.0.
 | --- | --- | --- |
 | Proposer errors at iter 0 | Agent returns error, no draft | Re-run; nothing persisted. |
 | Proposer errors at iter N>0 | Iterate mode failure | iter-{N-1}/ outputs preserved. Start `proposer-verifier:prior-art-scout` again by hand, with the iter-mode parameters. |
-| Verifier errors | Step D returns error or malformed | iter-{N}/draft.md preserved. Start `proposer-verifier:prior-art-scout-verifier` against it by hand. |
-| Corrections block missing | Step F extraction yields empty file | Treat as verifier failure. Do not iterate. |
+| Verifier errors | Step D returns error or malformed | Record the run (Step G2). iter-{N}/draft.md preserved. Start `proposer-verifier:prior-art-scout-verifier` against it by hand. |
+| Corrections block missing | Step F extraction yields empty file | Record the run (Step G2). Treat as verifier failure. Do not iterate. |
 | Cap reached | Status CAP_REACHED | Inspect surviving FAIL claims; methodology adjustment may be required. |
 | Stall | Status NO_PROGRESS | Same as cap-reached but earlier. Often an ambiguous fix_hint or source-API inconsistency. |
 | Legacy proposer | Status LEGACY_PROPOSER | The proposer agent definition is outdated. Check that the installed `prior-art-scout` agent includes the machine-readable claims section. |

@@ -26,7 +26,7 @@
     "verification_log_command": {
       "type": "string",
       "title": "Verification log command",
-      "description": "Optional. A command run after each verifier finishes, given three arguments: the verifier's name, the path to its verdicts file (corrections.jsonl), and a short run label. For keeping your own record of how often verification finds faults. Leave empty to skip."
+      "description": "Optional. A command run after each verifier finishes or fails, given three arguments: the verifier's name, the path to its verdicts file (corrections.jsonl, or if it failed an empty file named for the reason), and a short run label. For keeping your own record of how often verification finds faults. Leave empty to skip."
     }
   }
 }

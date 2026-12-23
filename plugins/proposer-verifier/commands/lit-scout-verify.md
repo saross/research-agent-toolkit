@@ -87,15 +87,17 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_scout.py" report \
 ```
 
 If the check fails, follow the main command's "When an agent's file is missing
-or incomplete".
+or incomplete". If it still fails, go on to Step 3 here, not to the main
+command's steps, whose numbers differ.
 
 ### Step 3: handle the verifier's response
 
 As in the main command's Steps 4a and 4b:
 
 - **Success**: go on to Step 4.
-- **Failure**: show the failure banner, with the draft's path, so the user
-  can retry later. Skip Steps 4 and 5.
+- **Failure**: do Step 4 first, so that the failed run is recorded too. Then
+  show the failure banner, with the draft's path, so the user can retry
+  later. End there, without Steps 5 and 6.
 
 ### Step 4: verification log (optional)
 
@@ -114,13 +116,40 @@ else, which reads as a dollar sign, an opening brace, the words
 case skip this step and say nothing about it. Any other line is the
 user's command.
 
-If it is set, run it once, with the verifier's name, the verdicts file from
-Step 2, and a short label for the run:
+If it is set, run it once, whether verification succeeded or failed. A record
+that left out the failures would hide how often the verifier itself fails. The
+command takes three arguments: the verifier's name, a verdicts file, and a
+short label for the run.
+
+**If verification succeeded**, whatever the verdict:
 
 ```bash
 <the command, exactly as given> lit-scout-verifier \
   "RUN/corrections.jsonl" "$(basename "RUN")"
 ```
+
+**If verification failed** (Step 3), run this instead:
+
+```bash
+( set -C; : > "RUN/verifier-failed-REASON.jsonl" ) \
+  && <the command, exactly as given> lit-scout-verifier \
+    "RUN/verifier-failed-REASON.jsonl" "$(basename "RUN")"
+```
+
+`REASON` is one word, the first of these that applies:
+
+- `error`: the verifier returned an error or a failure marker.
+- `timeout`: it didn't return in time.
+- `incomplete`: its report never passed the check in Step 2.
+- `invalid`: the count printed `VERDICT=INVALID`, or no `VERDICT` line.
+
+The empty file stands in for the verifier's own, and its name says why the
+run failed. Never give the command the verifier's file for a failed run,
+however sound the file looks: the record would show a run that succeeded.
+`set -C` keeps the shell from writing over a file. If the stand-in can't be
+made because it is there already, someone has begun to record this run, so
+skip the step. If it can't be made for another reason, say so in one line and
+skip the step.
 
 The label is a folder or file name, never the user's request or any
 text from the report. This step is a record only. It never changes the
