@@ -62,7 +62,9 @@ read:
     TOTAL_CT                       all non-blank lines; always the sum of
                                    the counts above
     FAIL_SET                       the failed `claim_id`s, sorted, separated
-                                   by spaces
+                                   by spaces, without white space at their
+                                   ends; white space inside one is
+                                   written as in a web address (`%20`)
     VERDICT                        the outcome, worked out here so that it
                                    doesn't rest on reading the counts right
 
@@ -89,6 +91,7 @@ import sys
 import tempfile
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 
 #: The statuses each loop's verifier may give.
 LOOPS = {
@@ -145,6 +148,65 @@ def new_run(name: str, folder: str) -> Path:
     return Path(tempfile.mkdtemp(prefix=f"{name}-{datetime.now():%Y%m%d-%H%M%S}-", dir=base))
 
 
+def text_lines(text: str) -> list[str]:
+    """
+    Split text into lines, at line feeds alone.
+
+    `str.splitlines()` splits at other characters too. Among them, U+2028,
+    U+2029, and U+0085 may stand inside a JSON string, for example in a
+    paper's title, so it can break a sound line in two.
+
+    Args:
+        text: Text as Python reads it from a file, with `\\n` for every line ending.
+
+    Returns:
+        The lines, without their endings. Text that ends in a line feed gives
+        an empty last line.
+    """
+    return text.split("\n")
+
+
+def json_line(record: dict) -> str:
+    """
+    Return a record as one line of JSON, which every reader takes for one line.
+
+    The characters that `text_lines` is careful about are written as escapes,
+    since a user's import command may well split the file with
+    `str.splitlines()`. Other letters stay as they are, so that people can
+    read the file.
+
+    Args:
+        record: The object to write.
+
+    Returns:
+        The JSON text and a line feed.
+    """
+    return one_line(json.dumps(record, ensure_ascii=False)) + "\n"
+
+
+def one_line(text: str) -> str:
+    """
+    Return a line of JSON with the characters that some readers split at written as escapes.
+
+    Args:
+        text: One line that is known to be sound JSON.
+    """
+    for character in "\u0085\u2028\u2029":  # in JSON these occur only inside strings
+        text = text.replace(character, f"\\u{ord(character):04x}")
+    return text
+
+
+def shown_id(claim_id: str) -> str:
+    """
+    Return an identifier in a form that can stand in the `FAIL_SET` line.
+
+    White space, control characters, and `%` are written as in a web address.
+    Otherwise an identifier with a line feed in it could print a line of its
+    own, `VERDICT=PASS` for one, and one with a space would look like two.
+    """
+    return re.sub(r"[\s%\x00-\x1f\x7f-\x9f]", lambda found: quote(found[0]), claim_id)
+
+
 def extract_block(text: str, marker: str) -> list[str] | None:
     """
     Return the lines of a marker's block, if the block is complete.
@@ -159,8 +221,13 @@ def extract_block(text: str, marker: str) -> list[str] | None:
         missing, repeated, out of order, or nested.
     """
     begin, end = f"<!-- BEGIN {marker} -->", f"<!-- END {marker} -->"
-    lines = [raw.strip() for raw in text.splitlines()]
+    lines = [raw.strip() for raw in text_lines(text)]
     if lines.count(begin) != 1 or lines.count(end) != 1:
+        return None
+    # A second marker may stand behind a character that only some readers take for a line's
+    # end. Which of two blocks counts must not rest on that, so refuse both.
+    seen_by_others = [raw.strip() for raw in text.splitlines()]
+    if seen_by_others.count(begin) > 1 or seen_by_others.count(end) > 1:
         return None
     rest = iter(lines[lines.index(begin) + 1 :])
     if next((line for line in rest if line), None) != "```jsonl":
@@ -223,7 +290,7 @@ def count_verdicts(text: str, loop: str) -> dict[str, int | str]:
     statuses = LOOPS[loop]
     counts = {name: 0 for name in (*COUNT_NAMES.values(), "LEGACY_CT", "INVALID_CT")}
     failed: set[str] = set()
-    for line in text.splitlines():
+    for line in text_lines(text):
         if not line.strip():
             continue
         record = parse_record(line) or {}
@@ -254,7 +321,7 @@ def count_verdicts(text: str, loop: str) -> dict[str, int | str]:
         verdict = "PARTIAL"
     result: dict[str, int | str] = dict(counts)
     result["TOTAL_CT"] = total
-    result["FAIL_SET"] = " ".join(sorted(failed))
+    result["FAIL_SET"] = " ".join(sorted(map(shown_id, failed)))
     result["VERDICT"] = verdict
     return result
 
@@ -271,11 +338,16 @@ def main(argv: list[str]) -> int:
     if len(argv) == 5 and argv[1] == "extract":
         source, marker, target = Path(argv[2]), argv[3], Path(argv[4])
         try:
-            lines = extract_block(source.read_text(encoding="utf-8", errors="replace"), marker)
+            lines = extract_block(source.read_text(encoding="utf-8-sig", errors="replace"), marker)
         except OSError as error:
             print(f"loop_tools: {error}", file=sys.stderr)
             lines = None
-        target.write_text("".join(line + "\n" for line in lines or []), encoding="utf-8")
+        # A line that is no sound record stays as it came, for `count` to refuse. An escape
+        # could repair it: a lone backslash before a rare character would become a pair.
+        text = "".join(
+            (one_line(line) if parse_record(line) else line) + "\n" for line in lines or []
+        )
+        target.write_text(text, encoding="utf-8")
         if not lines:
             print(f"loop_tools: no complete {marker} block in {source}", file=sys.stderr)
             return 1
@@ -284,7 +356,7 @@ def main(argv: list[str]) -> int:
     if len(argv) == 4 and argv[1] == "count" and argv[2] in LOOPS:
         path = Path(argv[3])
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")
+            text = path.read_text(encoding="utf-8-sig", errors="replace")
         except OSError as error:
             print(f"loop_tools: {error}", file=sys.stderr)
             text = ""

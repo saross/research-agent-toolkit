@@ -61,10 +61,11 @@ Exit status: 0 on success; 2 when the split could not be made.
 
 from __future__ import annotations
 
-import json
 import re
 import sys
 from pathlib import Path
+
+from loop_tools import json_line, parse_record, text_lines
 
 CATEGORY_SUFFIX = re.compile(r"-(authors|year|title|citation_count|doi_resolves)$")
 ITERATION_NAME = re.compile(r"iter-([0-9]+)", re.ASCII)
@@ -113,24 +114,20 @@ def read_jsonl(path: Path) -> tuple[list[dict], int]:
 
     Returns:
         The lines that are JSON objects, in order, and the number of
-        non-blank lines that are not.
+        non-blank lines that are not, or that give one key twice.
     """
     if not path.is_file():
         return [], 0
     records: list[dict] = []
     unreadable = 0
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for line in text_lines(path.read_text(encoding="utf-8-sig", errors="replace")):
         if not line.strip():
             continue
-        try:
-            record = json.loads(line)
-        except json.JSONDecodeError:
+        record = parse_record(line)
+        if record is None:
             unreadable += 1
-            continue
-        if isinstance(record, dict):
-            records.append(record)
         else:
-            unreadable += 1
+            records.append(record)
     return records, unreadable
 
 
@@ -310,8 +307,7 @@ def count_papers(claims: list[dict]) -> int:
 
 def write_jsonl(path: Path, records: list[dict]) -> None:
     """Write records to a JSON Lines file, one object per line."""
-    text = "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records)
-    path.write_text(text, encoding="utf-8")
+    path.write_text("".join(map(json_line, records)), encoding="utf-8")
 
 
 def main(argv: list[str]) -> int:
