@@ -15,7 +15,9 @@ what you want, and set the option to `python3` followed by its full path.
 It uses the Python standard library alone, and reads only the verdicts file
 and the end of its own log. It records counts, never what a claim says: a
 status or failure type that it doesn't know is counted as `other`, and its
-text is not repeated.
+text is not repeated. It does record the run's name, which comes from the
+label, and its messages show file paths. The plugin makes both from folder
+names, so keep private words out of those.
 
 Usage:
     python3 verification-log.py VERIFIER CORRECTIONS_FILE LABEL
@@ -35,18 +37,19 @@ in this order:
     iteration              0 for the first pass of a closed loop, then 1, 2,
                            and so on; `-` for a command that runs once
     file                   the state of the verdicts file, described below
-    checked                claims with a verdict: the sum of the next six
+    checked                verdicts that were read: the sum of the next six. A
+                           claim with two verdicts is counted twice
     pass, fail, partial, unverifiable, documentation_defect
-                           claims with that status
-    other                  claims with any other status
-    confab                 failed claims whose failure type is `confabulation`
-    kinds                  the failure types among the failed claims, separated
-                           by commas; `none` if no claim failed
+                           verdicts with that status
+    other                  verdicts with any other status
+    confab                 failures whose failure type is `confabulation`
+    kinds                  the failure types among the failures, separated by
+                           commas; `none` if nothing failed
     legacy                 `_legacy` placeholders, which are not claims
     unreadable             lines that could not be read as a verdict
 
 `file` is the first of these that applies: `damaged` (at least one unreadable
-line, so the counts are too low); `legacy` (the draft had no machine-readable
+line, so the counts may be incomplete); `legacy` (the draft had no machine-readable
 claims, and the verifier left a placeholder); `empty` (nothing in the file);
 `complete` (every line was read, which doesn't show that every claim has one).
 
@@ -61,19 +64,25 @@ file itself, so if it stops part-way, a short file can read as `complete`. And
 a run whose verifier never started, because the first agent's draft wasn't
 complete, has no row.
 
-**Working out a failure rate.** `checked` includes the `unverifiable` claims,
-which nobody could check, for example because a registry was down. Leave them
-out of the total that you divide by.
+**Working out a failure rate.** Use only rows with `file=complete`, and count
+the others separately, as runs that gave no sound result. Divide `fail` by the
+verdicts that settled something: `pass`, `fail`, `partial`, and
+`documentation_defect`. Leave out `unverifiable`, which means that nobody could
+check, for example because a registry was down. The plugin doesn't treat
+`partial` or `documentation_defect` as a failure, or as a pass. Say so if you
+count them otherwise.
 
 **Counting the first pass alone.** Each iteration of a closed loop checks the
 draft again, so adding up every row counts most claims several times. Rows
 with `iteration=0` or `iteration=-` are first passes. The exception is a run
 whose name starts with `lit-scout-verify`: it checks an existing draft, which
-an earlier row may already cover.
+an earlier row may already cover. The log knows nothing of your questions, so
+if you ask the same one twice, that makes two first passes.
 
 Exit status: 0 when a row was written, whatever the state of the file; 1 when
 the verdicts file could not be read or the row could not be written in full; 2
-for a bad argument, including a verdicts file that doesn't exist.
+for a bad argument, including a verdicts file that doesn't exist. Don't run it
+again for the same run because of the status alone. Look for the row first.
 """
 
 from __future__ import annotations
@@ -85,6 +94,7 @@ import sys
 import time
 from collections import Counter
 from pathlib import Path
+from typing import TextIO
 
 #: The verifiers whose runs are logged.
 SOURCES = ("lit-scout-verifier", "prior-art-scout-verifier", "data-profile-verifier")
@@ -268,6 +278,28 @@ def append_row(log: Path, row: str) -> None:
         os.close(descriptor)
 
 
+def say(message: str, stream: TextIO | None) -> None:
+    """
+    Print a message about a row that is already written.
+
+    Nothing that goes wrong here may look like a failure to write the row: not
+    a letter in a path that the terminal can't show, and not output that is
+    closed, full, or no longer read.
+
+    Args:
+        message: What to print.
+        stream: Standard output or standard error, or None if it is closed.
+    """
+    if stream is None:
+        return
+    stream.reconfigure(errors="backslashreplace")
+    try:
+        print(message, file=stream, flush=True)
+    except OSError:
+        # Python tries once more as it exits, and would fail then.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), stream.fileno())
+
+
 def main(argv: list[str]) -> int:
     """Check the three arguments, log the run, and say what was recorded."""
     if len(argv) != 4:
@@ -290,19 +322,16 @@ def main(argv: list[str]) -> int:
     except (OSError, ValueError, RuntimeError) as error:
         print(f"verification log: this run was not recorded: {error}", file=sys.stderr)
         return 1
-    # The row is written, so a path that the terminal can't show must not end in an error.
-    if sys.stdout is not None:  # it is None when standard output is closed
-        sys.stdout.reconfigure(errors="backslashreplace")
     found = ", ".join(f"{counts[s]} {s}" for s in (*STATUSES, "other") if counts[s])
-    print(f"verification log: recorded {source}, claims: {found or 'none'}, in {log}")
+    say(f"verification log: recorded {source}, claims: {found or 'none'}, in {log}", sys.stdout)
     if counts["unreadable"]:
-        print(
+        say(
             f"verification log: {counts['unreadable']} line(s) of the verdicts file could not be "
-            "read as a verdict, so the counts are too low",
-            file=sys.stderr,
+            "read as a verdict, so the counts may be incomplete",
+            sys.stderr,
         )
     elif counts["file"] == "empty":
-        print("verification log: the verdicts file was empty", file=sys.stderr)
+        say("verification log: the verdicts file was empty", sys.stderr)
     return 0
 
 
