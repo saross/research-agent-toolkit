@@ -66,6 +66,8 @@ import re
 import sys
 from pathlib import Path
 
+from loop_tools import json_line, text_lines
+
 CATEGORY_SUFFIX = re.compile(r"-(authors|year|title|citation_count|doi_resolves)$")
 ITERATION_NAME = re.compile(r"iter-([0-9]+)", re.ASCII)
 STATUSES = ("pass", "partial", "fail", "unverifiable")
@@ -119,7 +121,7 @@ def read_jsonl(path: Path) -> tuple[list[dict], int]:
         return [], 0
     records: list[dict] = []
     unreadable = 0
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for line in text_lines(path.read_text(encoding="utf-8-sig", errors="replace")):
         if not line.strip():
             continue
         try:
@@ -310,8 +312,7 @@ def count_papers(claims: list[dict]) -> int:
 
 def write_jsonl(path: Path, records: list[dict]) -> None:
     """Write records to a JSON Lines file, one object per line."""
-    text = "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records)
-    path.write_text(text, encoding="utf-8")
+    path.write_text("".join(map(json_line, records)), encoding="utf-8")
 
 
 def main(argv: list[str]) -> int:
