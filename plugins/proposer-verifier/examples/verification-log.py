@@ -50,13 +50,16 @@ line, so the counts are too low); `legacy` (the draft had no machine-readable
 claims, and the verifier left a placeholder); `empty` (nothing in the file);
 `complete` (every line was read, which doesn't show that every claim has one).
 
-**What the log can't show.** The plugin runs this command only when it can use
-the verifier's verdicts. A run leaves no row if the verifier stopped with an
-error, if its report failed the plugin's checks, or if its verdicts file is
-empty, has a line that can't be read, or has a status the plugin doesn't
-know. So the log can't tell you how often a verifier failed to answer. You
-will see `damaged`, `empty`, or a number under `other` only if the script is
-run some other way, for example by hand.
+**Finding the runs that failed.** A verifier that gave no usable verdicts gets
+a row too. The run failed if `file` is `empty` or `damaged`, or if a claim has
+a status that the plugin doesn't accept from that verifier: `other` is above
+0, or `documentation_defect` is above 0 for `lit-scout-verifier`, which has no
+such status. `empty` covers most failures: the plugin leaves the file empty
+when the verifier stopped with an error, or when its report didn't pass the
+plugin's checks. Some failures don't show. The dataset verifier writes this
+file itself, so if it stops part-way, a short file can read as `complete`. And
+a run whose verifier never started, because the first agent's draft wasn't
+complete, has no row.
 
 **Working out a failure rate.** `checked` includes the `unverifiable` claims,
 which nobody could check, for example because a registry was down. Leave them

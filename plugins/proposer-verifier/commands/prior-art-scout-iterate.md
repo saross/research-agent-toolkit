@@ -170,16 +170,24 @@ else, which reads as a dollar sign, an opening brace, the words
 case skip this step and say nothing about it. Any other line is the
 user's command.
 
-If it is set, run it once in each iteration, straight after the count and
-**before acting on the verdict**, for every `VERDICT` except `INVALID`.
-Every run is logged this way, whether it passes, fails, or stops, so that
-the record isn't made of failures alone. It takes three arguments: the
-verifier's name, the verdicts file, and a short label for the run:
+If it is set, run it **once** in each iteration, straight after the count and
+**before acting on the verdict**, whatever the `VERDICT`, `INVALID`
+included. Run it as well, before you stop, when the verifier returned an
+error or the extraction in Step F failed. A record that left those runs
+out would hide how often the verifier itself fails. Only a run whose
+verifier never started has nothing to record. The command takes three
+arguments: the verifier's name, the verdicts file, and a short label for
+the run:
 
 ```bash
+touch "${ITERATE_ROOT}/iter-${N}/corrections.jsonl"
 <the command, exactly as given> prior-art-scout-verifier \
   "${ITERATE_ROOT}/iter-${N}/corrections.jsonl" "$(basename "${ITERATE_ROOT}")-iter-${N}"
 ```
+
+`touch` makes an empty file if the verifier left none, and changes nothing
+in one that is there. An empty file is how the record shows a run without
+usable verdicts, so don't put anything in it.
 
 The label is a folder or file name, never the user's request or any
 text from the report. This step is a record only. It never changes the
@@ -317,8 +325,8 @@ MIT, Apache-2.0, BSD, CC-BY 4.0.
 | --- | --- | --- |
 | Proposer errors at iter 0 | Agent returns error, no draft | Re-run; nothing persisted. |
 | Proposer errors at iter N>0 | Iterate mode failure | iter-{N-1}/ outputs preserved. Start `proposer-verifier:prior-art-scout` again by hand, with the iter-mode parameters. |
-| Verifier errors | Step D returns error or malformed | iter-{N}/draft.md preserved. Start `proposer-verifier:prior-art-scout-verifier` against it by hand. |
-| Corrections block missing | Step F extraction yields empty file | Treat as verifier failure. Do not iterate. |
+| Verifier errors | Step D returns error or malformed | Record the run (Step G2). iter-{N}/draft.md preserved. Start `proposer-verifier:prior-art-scout-verifier` against it by hand. |
+| Corrections block missing | Step F extraction yields empty file | Record the run (Step G2). Treat as verifier failure. Do not iterate. |
 | Cap reached | Status CAP_REACHED | Inspect surviving FAIL claims; methodology adjustment may be required. |
 | Stall | Status NO_PROGRESS | Same as cap-reached but earlier. Often an ambiguous fix_hint or source-API inconsistency. |
 | Legacy proposer | Status LEGACY_PROPOSER | The proposer agent definition is outdated. Check that the installed `prior-art-scout` agent includes the machine-readable claims section. |

@@ -133,16 +133,24 @@ else, which reads as a dollar sign, an opening brace, the words
 case skip this step and say nothing about it. Any other line is the
 user's command.
 
-If it is set, run it once in each iteration, straight after the count and
-**before acting on the verdict**, for every `VERDICT` except `INVALID`.
-Every run is logged this way, whether it passes, fails, or stops, so that
-the record isn't made of failures alone. It takes three arguments: the
-verifier's name, the verdicts file, and a short label for the run:
+If it is set, run it **once** in each iteration, straight after the count and
+**before acting on the verdict**, whatever the `VERDICT`, `INVALID`
+included. Run it as well, before you stop, when the verifier returned an
+error, ran out of time, or left no verdicts file. A record that left
+those runs out would hide how often the verifier itself fails. Only a run
+whose verifier never started has nothing to record. The command takes
+three arguments: the verifier's name, the verdicts file, and a short
+label for the run:
 
 ```bash
+mkdir -p "${ITERATE_ROOT}/iter-${N}" && touch "${ITERATE_ROOT}/iter-${N}/corrections.jsonl"
 <the command, exactly as given> data-profile-verifier \
   "${ITERATE_ROOT}/iter-${N}/corrections.jsonl" "$(basename "${ITERATE_ROOT}")-iter-${N}"
 ```
+
+`touch` makes an empty file if the verifier left none, and changes nothing
+in one that is there. An empty file is how the record shows a run without
+usable verdicts, so don't put anything in it.
 
 The label is a folder or file name, never the user's request or any
 text from the report. This step is a record only. It never changes the
@@ -258,9 +266,10 @@ Always return:
   corrections.jsonl, decisions.md, run.log) is preserved under
   `${ITERATE_ROOT}/iter-{N}/`. Nothing is deleted between
   iterations.
-- On any agent failure (timeout, error, malformed output):
-  terminate the loop, return the iteration trajectory up to that
-  point, and explicitly flag the failure mode. Do not retry the
+- On any agent failure (timeout, error, malformed output): if it was
+  the verifier, record the run first (Step C2), unless that is already
+  done. Then terminate the loop, return the iteration trajectory up to that point, and
+  explicitly flag the failure mode. Do not retry the
   failing agent automatically — that decision is the user's.
 
 ## Examples
@@ -298,7 +307,7 @@ Config file shape (example):
 | --- | --- | --- |
 | Proposer errors at iter 0 | Agent returns error, no draft | Run the command again after fixing the configuration; nothing has been persisted that could conflict. |
 | Proposer errors at iter N>0 | Iterate mode failure | Start `proposer-verifier:data-profile-proposer` by hand with `previous_corrections_path = ${ITERATE_ROOT}/iter-{N-1}/corrections.jsonl` to reproduce; debug from there. |
-| Verifier errors | Step B returns error | The iter-{N}/ output remains. Start `proposer-verifier:data-profile-verifier` against it by hand. |
+| Verifier errors | Step B returns error | Record the run (Step C2). The iter-{N}/ output remains. Start `proposer-verifier:data-profile-verifier` against it by hand. |
 | Cap reached | Status CAP_REACHED | Inspect the final FAIL claims and their fix_hints; the methodology may need adjustment by the human before the loop can converge. |
 | Stall | Status NO_PROGRESS | Same as cap-reached, but earlier — same hints, same outcome. Manual intervention required. |
 | Out of band cancellation | User aborts mid-iteration | The current iter directory may be incomplete; future runs should use a new ITERATE_ROOT. |

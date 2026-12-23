@@ -104,7 +104,8 @@ If a file is missing, or the check fails:
 - **Otherwise ask the same agent, once, to finish its file.** Continue the
   agent that ran, so that its work isn't lost, and give it the problems that
   the check printed, word for word. Then check again.
-- **It fails again.** Stop the loop with status `INCOMPLETE`, and go to
+- **It fails again.** If it is the verifier's report, record the run first
+  (Step G2). Stop the loop with status `INCOMPLETE`, and go to
   "Final report". Say which file, and what the check printed.
 
 A line that starts with `CHANGED:` isn't a failure. It names a section that
@@ -191,7 +192,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_scout.py" report \
 
 If it fails, see "Checking the files" above. If it still fails, treat that
 as a verifier failure (see "Failures and recovery" below), and never count
-its verdicts.
+its verdicts: go from here to Step G2, which records the run, and then stop.
 
 #### Step G: read the verdict
 
@@ -230,16 +231,24 @@ else, which reads as a dollar sign, an opening brace, the words
 case skip this step and say nothing about it. Any other line is the
 user's command.
 
-If it is set, run it once in each iteration, straight after the count and
-**before acting on the verdict**, for every `VERDICT` except `INVALID`.
-Every run is logged this way, whether it passes, fails, or stops, so that
-the record isn't made of failures alone. It takes three arguments: the
-verifier's name, the verdicts file, and a short label for the run:
+If it is set, run it **once** in each iteration, straight after the count and
+**before acting on the verdict**, whatever the `VERDICT`, `INVALID`
+included. Run it as well, before you stop, when the verifier returned an
+error or its report never passed the check in Steps E and F. A record that
+left those runs out would hide how often the verifier itself fails. Only a
+run whose verifier never started has nothing to record. The command takes
+three arguments: the verifier's name, the verdicts file, and a short label
+for the run:
 
 ```bash
+touch "${ITERATE_ROOT}/iter-${N}/corrections.jsonl"
 <the command, exactly as given> lit-scout-verifier \
   "${ITERATE_ROOT}/iter-${N}/corrections.jsonl" "$(basename "${ITERATE_ROOT}")-iter-${N}"
 ```
+
+`touch` makes an empty file if the verifier left none, and changes nothing
+in one that is there. An empty file is how the record shows a run without
+usable verdicts, so don't put anything in it.
 
 The label is a folder or file name, never the user's request or any
 text from the report. This step is a record only. It never changes the
@@ -534,9 +543,9 @@ LLM-assisted data extraction from historical documents; scope:
 | --- | --- | --- |
 | The proposer errors at iteration 0 | The agent returns an error and no draft | Run the command again with the same query; nothing was saved that could conflict |
 | The proposer errors at a later iteration | Iterate mode fails | The previous iteration's outputs remain. Start the `proposer-verifier:lit-scout` agent by hand with `previous_draft_path` and `previous_corrections_path` pointing at them |
-| The verifier errors | Step D returns an error or malformed output | The iteration's `draft.md` is kept: verify it with the `lit-scout-verify` command |
-| An incomplete file | `check_scout.py` exits with an error | "Checking the files", above. For a report that stays incomplete, show the verifier's own output, and don't iterate |
-| Unreadable verdicts | Step G prints `VERDICT=INVALID` | The same: show the verifier's own output, say that its verdicts could not be read, and don't report PASS |
+| The verifier errors | Step D returns an error or malformed output | "Checking the files", above. If there is still no complete report, record the run (Step G2). The iteration's `draft.md` is kept: verify it with the `lit-scout-verify` command |
+| An incomplete file | `check_scout.py` exits with an error | "Checking the files", above. For a report that stays incomplete, record the run (Step G2), show the verifier's own output, and don't iterate |
+| Unreadable verdicts | Step G prints `VERDICT=INVALID` | Step G2 has recorded the run already. Show the verifier's own output, say that its verdicts could not be read, don't report PASS, and don't iterate |
 | Limit reached | Status `CAP_REACHED` | Look at the remaining failed claims and their fix hints: the proposer may be unable to satisfy the verifier on those rows |
 | Stall | Status `NO_PROGRESS` | As for the limit, but sooner. Often a sign of an ambiguous fix hint, or a metadata API returning inconsistent results |
 | BibTeX errors | The BibTeX step fails | Note it in the output; still return the integrated report |

@@ -143,8 +143,9 @@ Go on to Step 5.
 ### Step 4b: if verification fails
 
 If the verifier returns an explicit failure marker, times out, errors, or
-leaves no complete report, or if the count prints `VERDICT=INVALID`, show a failure banner and the draft's TL;DR and
-Findings table, unverified:
+leaves no complete report, or if the count prints `VERDICT=INVALID`, do
+Step 5 first, so that the failed run is recorded too. Then show a failure
+banner and the draft's TL;DR and Findings table, unverified:
 
 ```markdown
 ⚠ **VERIFICATION FAILED** — the proposer's draft is below,
@@ -163,9 +164,9 @@ table, word for word]
 ```
 
 Don't start the verifier again automatically; that decision is the user's.
-There is one verifier run per command. Skip Steps 5 and 6 on failure: don't
-save a partial verifier output, and don't generate BibTeX from unverified
-DOIs.
+There is one verifier run per command. End there, without Steps 6 and 7:
+don't save a partial verifier output, and don't generate BibTeX from
+unverified DOIs.
 
 ### Step 5: verification log (optional)
 
@@ -184,13 +185,20 @@ else, which reads as a dollar sign, an opening brace, the words
 case skip this step and say nothing about it. Any other line is the
 user's command.
 
-If it is set, run it once, with the verifier's name, the verdicts file from
-Step 3, and a short label for the run:
+If it is set, run it once, whether verification succeeded or failed. A
+record that left out the failures would hide how often the verifier itself
+fails. Give it the verifier's name, the verdicts file from Step 3, and a
+short label for the run:
 
 ```bash
+touch "RUN/corrections.jsonl"
 <the command, exactly as given> lit-scout-verifier \
   "RUN/corrections.jsonl" "$(basename "RUN")"
 ```
+
+`touch` makes an empty file if the verifier left none, and changes nothing
+in one that is there. An empty file is how the record shows a run without
+usable verdicts, so don't put anything in it.
 
 The label is a folder or file name, never the user's request or any
 text from the report. This step is a record only. It never changes the
@@ -255,7 +263,7 @@ LLM-assisted data extraction from historical documents; scope:
 | --- | --- | --- |
 | The proposer errors | The agent returns an error, and `draft.md` is missing | Run the command again with the same query |
 | An agent's file is incomplete | The check after Step 2 or Step 3 fails | "When an agent's file is missing or incomplete", above |
-| The verifier errors | Step 3 returns an error | The draft is in the run folder: use `lit-scout-verify` with its path |
+| The verifier errors | Step 3 returns an error | Step 4b, above, which records the run (Step 5). The draft is in the run folder: use `lit-scout-verify` with its path |
 | The verifier times out | No response long after the time expected for the table's size | As above |
 | The BibTeX step errors | Step 6 writes to standard error | Note it in the output; still show the verified report |
 

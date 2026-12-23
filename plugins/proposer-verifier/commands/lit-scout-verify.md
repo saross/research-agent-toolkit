@@ -87,15 +87,17 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/check_scout.py" report \
 ```
 
 If the check fails, follow the main command's "When an agent's file is missing
-or incomplete".
+or incomplete". If it still fails, go on to Step 3 here, not to the main
+command's steps, whose numbers differ.
 
 ### Step 3: handle the verifier's response
 
 As in the main command's Steps 4a and 4b:
 
 - **Success**: go on to Step 4.
-- **Failure**: show the failure banner, with the draft's path, so the user
-  can retry later. Skip Steps 4 and 5.
+- **Failure**: do Step 4 first, so that the failed run is recorded too. Then
+  show the failure banner, with the draft's path, so the user can retry
+  later. End there, without Steps 5 and 6.
 
 ### Step 4: verification log (optional)
 
@@ -114,13 +116,20 @@ else, which reads as a dollar sign, an opening brace, the words
 case skip this step and say nothing about it. Any other line is the
 user's command.
 
-If it is set, run it once, with the verifier's name, the verdicts file from
-Step 2, and a short label for the run:
+If it is set, run it once, whether verification succeeded or failed. A
+record that left out the failures would hide how often the verifier itself
+fails. Give it the verifier's name, the verdicts file from Step 2, and a
+short label for the run:
 
 ```bash
+touch "RUN/corrections.jsonl"
 <the command, exactly as given> lit-scout-verifier \
   "RUN/corrections.jsonl" "$(basename "RUN")"
 ```
+
+`touch` makes an empty file if the verifier left none, and changes nothing
+in one that is there. An empty file is how the record shows a run without
+usable verdicts, so don't put anything in it.
 
 The label is a folder or file name, never the user's request or any
 text from the report. This step is a record only. It never changes the
