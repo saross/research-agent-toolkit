@@ -414,6 +414,39 @@ def test_closed_standard_output_does_not_turn_a_written_row_into_an_error(tmp_pa
     assert log.exists()
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX pipes and devices")
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+@pytest.mark.parametrize("fault", ["nobody reads it", "the device is full"])
+def test_output_that_fails_does_not_turn_a_written_row_into_an_error(
+    tmp_path: Path, stream: str, fault: str
+) -> None:
+    """Whoever ran the command would take the error for a lost row, and record the run twice."""
+    (tmp_path / "corrections.jsonl").write_text("not JSON", encoding="utf-8")
+    if fault == "nobody reads it":
+        reader, output = os.pipe()
+        os.close(reader)
+    elif Path("/dev/full").exists():
+        output = os.open("/dev/full", os.O_WRONLY)
+    else:
+        pytest.skip("no /dev/full here")
+    log = tmp_path / "log.tsv"
+    streams = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, stream: output}
+    result = subprocess.run(
+        [sys.executable, str(_PATH), "lit-scout-verifier", "corrections.jsonl", "x"],
+        env={**os.environ, "PROPOSER_VERIFIER_LOG": str(log), "HOME": str(tmp_path)},
+        cwd=tmp_path,
+        **streams,
+    )
+    os.close(output)
+    assert result.returncode == 0
+    assert log.read_text(encoding="utf-8").count("\n") == 1
+
+
+def test_a_claim_with_two_verdicts_is_counted_twice() -> None:
+    """As the notes say: the script counts verdicts, and doesn't match them to claims."""
+    assert example.tally(verdict("a", "pass") + "\n" + verdict("a", "pass"))["checked"] == 2
+
+
 def test_a_row_starts_on_a_line_of_its_own(tmp_path: Path) -> None:
     log = tmp_path / "log.tsv"
     example.append_row(log, "first")
