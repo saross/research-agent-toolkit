@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+"""
+verification-log.py
+===================
+
+An example verification log command.
+
+The plugin can run a command of yours after each verifier finishes (plugin
+option `verification_log_command`; see the repository README, "Optional: keep
+a verification log"). This is a working example. Each time it runs, it adds
+one row to a text file, so that you can see over time how often the first
+agent's claims fail checking. Copy it somewhere of your own, check it does
+what you want, and set the option to `python3` followed by its full path.
+
+It uses the Python standard library alone, and reads only the verdicts file
+and the end of its own log. It records counts, never what a claim says: a
+status or failure type that it doesn't know is counted as `other`, and its
+text is not repeated.
+
+Usage:
+    python3 verification-log.py VERIFIER CORRECTIONS_FILE LABEL
+
+The plugin supplies the three arguments: the verifier's name, the path to the
+run's `corrections.jsonl`, and a short label for the run.
+
+Where the log goes: `proposer-verifier/verification-log.tsv` under
+`$XDG_STATE_HOME`, or under `~/.local/state`. To keep it elsewhere, set the
+environment variable `PROPOSER_VERIFIER_LOG` to the full path of a file.
+
+A row is a time in UTC and then `name=value` cells, separated by tabs, always
+in this order:
+
+    source                 the verifier's name
+    run                    the label, without its iteration
+    iteration              0 for the first pass of a closed loop, then 1, 2,
+                           and so on; `-` for a command that runs once
+    file                   the state of the verdicts file, described below
+    checked                claims with a verdict: the sum of the next six
+    pass, fail, partial, unverifiable, documentation_defect
+                           claims with that status
+    other                  claims with any other status
+    confab                 failed claims whose failure type is `confabulation`
+    kinds                  the failure types among the failed claims, separated
+                           by commas; `none` if no claim failed
+    legacy                 `_legacy` placeholders, which are not claims
+    unreadable             lines that could not be read as a verdict
+
+`file` is the first of these that applies: `damaged` (at least one unreadable
+line, so the counts are too low); `legacy` (the draft had no machine-readable
+claims, and the verifier left a placeholder); `empty` (nothing in the file);
+`complete` (every line was read, which doesn't show that every claim has one).
+
+**What the log can't show.** The plugin runs this command only when it can use
+the verifier's verdicts. A run leaves no row if the verifier stopped with an
+error, if its report failed the plugin's checks, or if its verdicts file is
+empty, has a line that can't be read, or has a status the plugin doesn't
+know. So the log can't tell you how often a verifier failed to answer. You
+will see `damaged`, `empty`, or a number under `other` only if the script is
+run some other way, for example by hand.
+
+**Working out a failure rate.** `checked` includes the `unverifiable` claims,
+which nobody could check, for example because a registry was down. Leave them
+out of the total that you divide by.
+
+**Counting the first pass alone.** Each iteration of a closed loop checks the
+draft again, so adding up every row counts most claims several times. Rows
+with `iteration=0` or `iteration=-` are first passes. The exception is a run
+whose name starts with `lit-scout-verify`: it checks an existing draft, which
+an earlier row may already cover.
+
+Exit status: 0 when a row was written, whatever the state of the file; 1 when
+the verdicts file could not be read or the row could not be written in full; 2
+for a bad argument, including a verdicts file that doesn't exist.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import time
+from collections import Counter
+from pathlib import Path
+
+#: The verifiers whose runs are logged.
+SOURCES = ("lit-scout-verifier", "prior-art-scout-verifier", "data-profile-verifier")
+
+#: The statuses a verifier may give a claim, in the order of the row.
+STATUSES = ("pass", "fail", "partial", "unverifiable", "documentation_defect")
+
+#: The failure types a verifier may give a failed claim.
+FAILURE_TYPES = ("confabulation", "encoding_artefact", "metadata_drift", "stale_count")
+
+#: The `claim_id` a verifier writes when the draft had no machine-readable claims.
+PLACEHOLDER_ID = "_legacy"
+
+#: Longest run name kept.
+RUN_LENGTH = 120
+
+
+def log_path() -> Path:
+    """
+    Work out where the log is.
+
+    Returns:
+        The file that `PROPOSER_VERIFIER_LOG` names, or the default.
+
+    Raises:
+        ValueError: `PROPOSER_VERIFIER_LOG` is a relative path, which would
+            put the log in whatever folder the agent happened to be in.
+        RuntimeError: there is no home folder to resolve `~` with.
+    """
+    chosen = os.environ.get("PROPOSER_VERIFIER_LOG", "").strip()
+    if chosen:
+        path = Path(chosen).expanduser()
+        if not path.is_absolute():
+            raise ValueError("PROPOSER_VERIFIER_LOG must be a full path")
+        return path
+    # A relative XDG_STATE_HOME is to be ignored, by the XDG specification.
+    state = Path(os.environ.get("XDG_STATE_HOME") or "")
+    if not state.is_absolute():
+        state = Path.home() / ".local" / "state"
+    return state / "proposer-verifier" / "verification-log.tsv"
+
+
+def split_label(label: str) -> tuple[str, str]:
+    """
+    Split a run label into the run's name and its iteration.
+
+    A closed loop labels each verifier run `NAME-iter-N`. The name is cut down
+    to characters that can't break a row, after the iteration is taken off, so
+    that a long name can't cost the row its iteration.
+
+    Args:
+        label: The label the plugin passed.
+
+    Returns:
+        The name, and the iteration as digits, or `-` for a label without one.
+    """
+    match = re.fullmatch(r"(.*)-iter-([0-9]+)", label.strip(), flags=re.DOTALL)
+    name, iteration = match.groups() if match else (label, "-")
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-")[:RUN_LENGTH]
+    return name or "-", iteration
+
+
+def parse_verdict(line: str) -> dict | None:
+    """
+    Parse one line of `corrections.jsonl`.
+
+    Args:
+        line: The line, not blank.
+
+    Returns:
+        The verdict, or None if the line is not one JSON object with a
+        `claim_id` and a `status`, each given once and not blank. Python keeps
+        the last of two equal keys, so a line that gives `status` twice would
+        otherwise be counted under whichever came second.
+    """
+
+    def no_repeats(pairs: list[tuple[str, object]]) -> dict:
+        record = dict(pairs)
+        if len(record) != len(pairs):
+            raise ValueError("repeated key")
+        return record
+
+    try:
+        record = json.loads(line, object_pairs_hook=no_repeats)
+    except (ValueError, RecursionError):  # ValueError includes JSONDecodeError
+        return None
+    if not isinstance(record, dict):
+        return None
+    for key in ("claim_id", "status"):
+        if not isinstance(record.get(key), str) or not record[key].strip():
+            return None
+    return record
+
+
+def tally(text: str) -> dict[str, int | str]:
+    """
+    Count the verdicts in the text of a `corrections.jsonl` file.
+
+    Args:
+        text: The file's contents.
+
+    Returns:
+        The cells of the row from `file` onwards, in order.
+    """
+    statuses: Counter[str] = Counter()
+    kinds: Counter[str] = Counter()
+    legacy = unreadable = 0
+    # Not splitlines(), which also splits at characters that JSON allows inside a string.
+    for line in text.split("\n"):
+        if not line.strip():
+            continue
+        record = parse_verdict(line)
+        if record is None:
+            unreadable += 1
+            continue
+        status = record["status"].strip().lower()
+        if record["claim_id"].strip() == PLACEHOLDER_ID:
+            # The placeholder is only ever `unverifiable`; anything else is malformed.
+            if status == "unverifiable":
+                legacy += 1
+            else:
+                unreadable += 1
+            continue
+        statuses[status if status in STATUSES else "other"] += 1
+        if status == "fail":
+            kind = str(record.get("failure_type")).strip().lower()
+            kinds[kind if kind in FAILURE_TYPES else "other"] += 1
+
+    checked = sum(statuses.values())
+    if unreadable:
+        state = "damaged"
+    elif legacy:
+        state = "legacy"
+    elif not checked:
+        state = "empty"
+    else:
+        state = "complete"
+    return {
+        "file": state,
+        "checked": checked,
+        **{status: statuses[status] for status in (*STATUSES, "other")},
+        "confab": kinds["confabulation"],
+        "kinds": ",".join(sorted(kinds)) or "none",
+        "legacy": legacy,
+        "unreadable": unreadable,
+    }
+
+
+def ends_mid_line(log: Path) -> bool:
+    """Say whether the log's last line has no ending, as after a hand edit or a full disk."""
+    try:
+        with log.open("rb") as handle:
+            handle.seek(-1, os.SEEK_END)
+            return handle.read(1) != b"\n"
+    except OSError:  # there is no log yet, or it is empty
+        return False
+
+
+def append_row(log: Path, row: str) -> None:
+    """
+    Add one row to the log, making the file and its folder if need be.
+
+    The row goes out in a single write to a file opened for appending, so on a
+    local disk rows from two runs that finish together don't mix. A new log
+    can be read only by the user.
+
+    Args:
+        log: The log file.
+        row: The row, without its line ending.
+
+    Raises:
+        OSError: the row was not written, or only part of it was.
+    """
+    log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    data = (("\n" if ends_mid_line(log) else "") + row + "\n").encode("utf-8")
+    descriptor = os.open(log, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    try:
+        if os.write(descriptor, data) != len(data):
+            raise OSError("only part of the row was written")
+    finally:
+        os.close(descriptor)
+
+
+def main(argv: list[str]) -> int:
+    """Check the three arguments, log the run, and say what was recorded."""
+    if len(argv) != 4:
+        print("usage: verification-log.py VERIFIER CORRECTIONS_FILE LABEL", file=sys.stderr)
+        return 2
+    source, corrections, label = argv[1], Path(argv[2]), argv[3]
+    if source not in SOURCES:
+        print(f"verification log: the verifier must be one of {SOURCES}", file=sys.stderr)
+        return 2
+    try:
+        if not corrections.is_file():
+            print(f"verification log: no such file: {corrections}", file=sys.stderr)
+            return 2
+        counts = tally(corrections.read_text(encoding="utf-8-sig", errors="replace"))
+        run, iteration = split_label(label)
+        cells = {"source": source, "run": run, "iteration": iteration, **counts}
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
+        log = log_path()
+        append_row(log, "\t".join([stamp, *(f"{name}={value}" for name, value in cells.items())]))
+    except (OSError, ValueError, RuntimeError) as error:
+        print(f"verification log: this run was not recorded: {error}", file=sys.stderr)
+        return 1
+    # The row is written, so a path that the terminal can't show must not end in an error.
+    if sys.stdout is not None:  # it is None when standard output is closed
+        sys.stdout.reconfigure(errors="backslashreplace")
+    found = ", ".join(f"{counts[s]} {s}" for s in (*STATUSES, "other") if counts[s])
+    print(f"verification log: recorded {source}, claims: {found or 'none'}, in {log}")
+    if counts["unreadable"]:
+        print(
+            f"verification log: {counts['unreadable']} line(s) of the verdicts file could not be "
+            "read as a verdict, so the counts are too low",
+            file=sys.stderr,
+        )
+    elif counts["file"] == "empty":
+        print("verification log: the verdicts file was empty", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))
