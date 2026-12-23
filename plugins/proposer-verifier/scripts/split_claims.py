@@ -61,12 +61,11 @@ Exit status: 0 on success; 2 when the split could not be made.
 
 from __future__ import annotations
 
-import json
 import re
 import sys
 from pathlib import Path
 
-from loop_tools import json_line, text_lines
+from loop_tools import json_line, parse_record, text_lines
 
 CATEGORY_SUFFIX = re.compile(r"-(authors|year|title|citation_count|doi_resolves)$")
 ITERATION_NAME = re.compile(r"iter-([0-9]+)", re.ASCII)
@@ -115,7 +114,7 @@ def read_jsonl(path: Path) -> tuple[list[dict], int]:
 
     Returns:
         The lines that are JSON objects, in order, and the number of
-        non-blank lines that are not.
+        non-blank lines that are not, or that give one key twice.
     """
     if not path.is_file():
         return [], 0
@@ -124,15 +123,11 @@ def read_jsonl(path: Path) -> tuple[list[dict], int]:
     for line in text_lines(path.read_text(encoding="utf-8-sig", errors="replace")):
         if not line.strip():
             continue
-        try:
-            record = json.loads(line)
-        except json.JSONDecodeError:
+        record = parse_record(line)
+        if record is None:
             unreadable += 1
-            continue
-        if isinstance(record, dict):
-            records.append(record)
         else:
-            unreadable += 1
+            records.append(record)
     return records, unreadable
 
 

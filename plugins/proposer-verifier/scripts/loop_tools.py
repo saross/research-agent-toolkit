@@ -62,7 +62,8 @@ read:
     TOTAL_CT                       all non-blank lines; always the sum of
                                    the counts above
     FAIL_SET                       the failed `claim_id`s, sorted, separated
-                                   by spaces
+                                   by spaces; white space inside one is
+                                   written as in a web address (`%20`)
     VERDICT                        the outcome, worked out here so that it
                                    doesn't rest on reading the counts right
 
@@ -89,6 +90,7 @@ import sys
 import tempfile
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 
 #: The statuses each loop's verifier may give.
 LOOPS = {
@@ -178,10 +180,25 @@ def json_line(record: dict) -> str:
     Returns:
         The JSON text and a line feed.
     """
-    text = json.dumps(record, ensure_ascii=False)
+    return one_line(json.dumps(record, ensure_ascii=False)) + "\n"
+
+
+def one_line(text: str) -> str:
+    """Return a line of JSON with the characters that some readers split at written as escapes."""
     for character in "\u0085\u2028\u2029":  # in JSON these occur only inside strings
         text = text.replace(character, f"\\u{ord(character):04x}")
-    return text + "\n"
+    return text
+
+
+def shown_id(claim_id: str) -> str:
+    """
+    Return an identifier in a form that can stand in the `FAIL_SET` line.
+
+    White space, control characters, and `%` are written as in a web address.
+    Otherwise an identifier with a line feed in it could print a line of its
+    own, `VERDICT=PASS` for one, and one with a space would look like two.
+    """
+    return re.sub(r"[\s%\x00-\x1f\x7f]", lambda found: quote(found[0]), claim_id)
 
 
 def extract_block(text: str, marker: str) -> list[str] | None:
@@ -200,6 +217,11 @@ def extract_block(text: str, marker: str) -> list[str] | None:
     begin, end = f"<!-- BEGIN {marker} -->", f"<!-- END {marker} -->"
     lines = [raw.strip() for raw in text_lines(text)]
     if lines.count(begin) != 1 or lines.count(end) != 1:
+        return None
+    # A second marker may stand behind a character that only some readers take for a line's
+    # end. Which of two blocks counts must not rest on that, so refuse both.
+    seen_by_others = [raw.strip() for raw in text.splitlines()]
+    if seen_by_others.count(begin) > 1 or seen_by_others.count(end) > 1:
         return None
     rest = iter(lines[lines.index(begin) + 1 :])
     if next((line for line in rest if line), None) != "```jsonl":
@@ -293,7 +315,7 @@ def count_verdicts(text: str, loop: str) -> dict[str, int | str]:
         verdict = "PARTIAL"
     result: dict[str, int | str] = dict(counts)
     result["TOTAL_CT"] = total
-    result["FAIL_SET"] = " ".join(sorted(failed))
+    result["FAIL_SET"] = " ".join(sorted(map(shown_id, failed)))
     result["VERDICT"] = verdict
     return result
 
@@ -314,7 +336,8 @@ def main(argv: list[str]) -> int:
         except OSError as error:
             print(f"loop_tools: {error}", file=sys.stderr)
             lines = None
-        target.write_text("".join(line + "\n" for line in lines or []), encoding="utf-8")
+        text = "".join(one_line(line) + "\n" for line in lines or [])
+        target.write_text(text, encoding="utf-8")
         if not lines:
             print(f"loop_tools: no complete {marker} block in {source}", file=sys.stderr)
             return 1

@@ -50,7 +50,6 @@ drafts looked before the block existed. The output file is written only on
 
 from __future__ import annotations
 
-import json
 import re
 import sys
 from collections import Counter
@@ -469,10 +468,11 @@ def main(argv: list[str]) -> int:
             records, problems = check_draft(text)
         else:
             draft = Path(argv[3]).read_text(encoding="utf-8-sig", errors="replace")
+            # This script wrote the claims itself, so they start with no byte order mark.
             lines = text_lines(Path(argv[4]).read_text(encoding="utf-8"))
             claims, faults = check_draft(draft) if has_claims_block(draft) else ([], [])
             records, problems = check_report(text, draft, claims)
-            if [json.loads(line) for line in lines if line.strip()] != claims:
+            if [parse_record(line) for line in lines if line.strip()] != claims:
                 problems.append(f"{argv[4]} doesn't hold the draft's claims: check the draft again")
             problems += [f"the draft: {line}" for line in faults]
     except (OSError, ValueError) as error:
