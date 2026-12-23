@@ -45,6 +45,7 @@ CELLS = [
     "run",
     "iteration",
     "file",
+    "reason",
     "checked",
     "pass",
     "fail",
@@ -137,6 +138,7 @@ def test_a_run_becomes_one_row_in_the_documented_order(tmp_path: Path) -> None:
         "run": "prior-art-scout-iterate-20260102-030405",
         "iteration": "2",
         "file": "complete",
+        "reason": "-",
         "checked": "21",
         "pass": "6",
         "fail": "3",
@@ -295,6 +297,33 @@ def test_damage_outranks_the_placeholder() -> None:
 def test_the_placeholder_outranks_real_verdicts() -> None:
     counts = example.tally(PLACEHOLDER + "\n" + verdict("a", "pass"))
     assert (counts["file"], counts["checked"]) == ("legacy", 1)
+
+
+@pytest.mark.parametrize("reason", ["error", "timeout", "incomplete", "invalid"])
+def test_a_failed_verifier_is_recorded_with_the_reason(tmp_path: Path, reason: str) -> None:
+    """The plugin gives an empty file, whose name says why, in place of the verdicts."""
+    (tmp_path / f"verifier-failed-{reason}.jsonl").touch()
+    arguments = ("lit-scout-verifier", f"verifier-failed-{reason}.jsonl", "loop-iter-0")
+    log = tmp_path / "log.tsv"
+    result = program(tmp_path, *arguments, PROPOSER_VERIFIER_LOG=str(log))
+    assert (result.returncode, result.stderr) == (0, "")
+    assert f"the verifier failed ({reason})" in result.stdout
+    row = log.read_text(encoding="utf-8")
+    assert f"\titeration=0\tfile=failed\treason={reason}\tchecked=0\tpass=0\t" in row
+
+
+@pytest.mark.parametrize("text", ["\n", verdict("a", "pass"), "not JSON"])
+def test_a_stand_in_with_something_in_it_is_never_a_sound_run(text: str) -> None:
+    counts = example.tally(text, "verifier-failed-error.jsonl")
+    assert (counts["file"], counts["reason"]) == ("damaged", "error")
+
+
+@pytest.mark.parametrize(
+    "name", ["verifier-failed-boredom.jsonl", "verifier-failed-error.jsonl.bak", "empty.jsonl"]
+)
+def test_only_the_plugins_own_names_give_a_reason(name: str) -> None:
+    counts = example.tally("", name)
+    assert (counts["file"], counts["reason"]) == ("empty", "-")
 
 
 @pytest.mark.parametrize("character", ["\u2028", "\u0085", "\x7f"])

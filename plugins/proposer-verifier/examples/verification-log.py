@@ -37,6 +37,8 @@ in this order:
     iteration              0 for the first pass of a closed loop, then 1, 2,
                            and so on; `-` for a command that runs once
     file                   the state of the verdicts file, described below
+    reason                 why the verifier failed: `error`, `timeout`,
+                           `incomplete`, or `invalid`; `-` if it didn't
     checked                verdicts that were read: the sum of the next six. A
                            claim with two verdicts is counted twice
     pass, fail, partial, unverifiable, documentation_defect
@@ -48,21 +50,24 @@ in this order:
     legacy                 `_legacy` placeholders, which are not claims
     unreadable             lines that could not be read as a verdict
 
-`file` is the first of these that applies: `damaged` (at least one unreadable
+`file` is the first of these that applies: `failed` (the verifier failed, and
+the plugin gave an empty file named for the reason in place of its verdicts);
+`damaged` (at least one unreadable
 line, so the counts may be incomplete); `legacy` (the draft had no machine-readable
 claims, and the verifier left a placeholder); `empty` (nothing in the file);
 `complete` (every line was read, which doesn't show that every claim has one).
 
-**Finding the runs that failed.** A verifier that gave no usable verdicts gets
-a row too. The run failed if `file` is `empty` or `damaged`, or if a claim has
-a status that the plugin doesn't accept from that verifier: `other` is above
-0, or `documentation_defect` is above 0 for `lit-scout-verifier`, which has no
-such status. `empty` covers most failures: the plugin leaves the file empty
-when the verifier stopped with an error, or when its report didn't pass the
-plugin's checks. Some failures don't show. The dataset verifier writes this
-file itself, so if it stops part-way, a short file can read as `complete`. And
-a run whose verifier never started, because the first agent's draft wasn't
-complete, has no row.
+**Finding the runs that failed.** A verifier that failed gets a row too, with
+`file=failed` and the reason: it returned an `error`, or didn't return in time
+(`timeout`), or its report was `incomplete`, or its verdicts were `invalid`. The
+run's folder holds whatever it left. `damaged` and `empty` are for files that
+you give the script by hand.
+
+**What the log can't show.** A run whose verifier never started, because the
+first agent's draft wasn't complete, has no row, and a run that was stopped
+part-way may have none. The dataset verifier writes its verdicts file itself, so
+one that lost some lines, and that nothing else gave away, still reads as
+`complete`.
 
 **Working out a failure rate.** Use only rows with `file=complete`, and count
 the others separately, as runs that gave no sound result. Divide `fail` by the
@@ -107,6 +112,9 @@ FAILURE_TYPES = ("confabulation", "encoding_artefact", "metadata_drift", "stale_
 
 #: The `claim_id` a verifier writes when the draft had no machine-readable claims.
 PLACEHOLDER_ID = "_legacy"
+
+#: The empty file that the plugin gives in place of the verdicts when the verifier failed.
+STAND_IN = re.compile(r"verifier-failed-(error|timeout|incomplete|invalid)\.jsonl")
 
 #: Longest run name kept.
 RUN_LENGTH = 120
@@ -189,12 +197,13 @@ def parse_verdict(line: str) -> dict | None:
     return record
 
 
-def tally(text: str) -> dict[str, int | str]:
+def tally(text: str, name: str = "corrections.jsonl") -> dict[str, int | str]:
     """
-    Count the verdicts in the text of a `corrections.jsonl` file.
+    Count the verdicts in the text of a verdicts file.
 
     Args:
         text: The file's contents.
+        name: The file's name, which says if it stands in for a failed run's.
 
     Returns:
         The cells of the row from `file` onwards, in order.
@@ -224,7 +233,10 @@ def tally(text: str) -> dict[str, int | str]:
             kinds[kind if kind in FAILURE_TYPES else "other"] += 1
 
     checked = sum(statuses.values())
-    if unreadable:
+    stand_in = STAND_IN.fullmatch(name)
+    if stand_in and not text:
+        state = "failed"
+    elif stand_in or unreadable:  # a stand-in with something in it is no sound record
         state = "damaged"
     elif legacy:
         state = "legacy"
@@ -234,6 +246,7 @@ def tally(text: str) -> dict[str, int | str]:
         state = "complete"
     return {
         "file": state,
+        "reason": stand_in.group(1) if stand_in else "-",
         "checked": checked,
         **{status: statuses[status] for status in (*STATUSES, "other")},
         "confab": kinds["confabulation"],
@@ -313,7 +326,8 @@ def main(argv: list[str]) -> int:
         if not corrections.is_file():
             print(f"verification log: no such file: {corrections}", file=sys.stderr)
             return 2
-        counts = tally(corrections.read_text(encoding="utf-8-sig", errors="replace"))
+        text = corrections.read_text(encoding="utf-8-sig", errors="replace")
+        counts = tally(text, corrections.name)
         run, iteration = split_label(label)
         cells = {"source": source, "run": run, "iteration": iteration, **counts}
         stamp = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
@@ -323,6 +337,8 @@ def main(argv: list[str]) -> int:
         print(f"verification log: this run was not recorded: {error}", file=sys.stderr)
         return 1
     found = ", ".join(f"{counts[s]} {s}" for s in (*STATUSES, "other") if counts[s])
+    if counts["file"] == "failed":
+        found = f"none, since the verifier failed ({counts['reason']})"
     say(f"verification log: recorded {source}, claims: {found or 'none'}, in {log}", sys.stdout)
     if counts["unreadable"]:
         say(

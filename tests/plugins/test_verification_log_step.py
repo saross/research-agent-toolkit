@@ -27,6 +27,7 @@ EXAMPLE = PLUGIN / "examples" / "verification-log.py"
 LOOPS = ["lit-scout-iterate.md", "prior-art-scout-iterate.md", "data-profile-iterate.md"]
 SINGLE = ["lit-scout.md", "lit-scout-verify.md"]
 PASS = '{"claim_id": "a", "status": "pass"}\n'
+REASONS = ["error", "timeout", "incomplete", "invalid"]
 
 #: The verifier each command starts, which is the name its record must carry.
 VERIFIERS = {
@@ -59,21 +60,26 @@ def _step(name: str) -> str:
     return match.group(1)
 
 
-def _run_step(name: str, folder: Path) -> tuple[subprocess.CompletedProcess, Path, list[str]]:
+def _run_step(
+    name: str, folder: Path, reason: str | None = None
+) -> tuple[subprocess.CompletedProcess, list[str]]:
     """
-    Run the step's shell lines as Claude would, with the example as the command.
+    Run one of the step's two shell blocks as Claude would, with the example as the command.
 
     Args:
         name: The command file.
         folder: The run's folder. A loop's verdicts file is in `iter-1` there.
+        reason: Why the verifier failed, or None if it gave verdicts.
 
     Returns:
-        The finished process, the verdicts file's path, and the log's rows.
+        The finished process, and the log's rows.
     """
     blocks = re.findall(r"```bash\n(.*?)```", _step(name), flags=re.DOTALL)
-    assert len(blocks) == 1
+    assert len(blocks) == 2
+    assert ["verifier-failed-REASON" in block for block in blocks] == [False, True]
     # The commands tell Claude to write these out, since variables don't last between calls.
-    lines = blocks[0].replace("${ITERATE_ROOT}", str(folder)).replace("${N}", "1")
+    lines = blocks[reason is not None].replace("REASON", reason or "")
+    lines = lines.replace("${ITERATE_ROOT}", str(folder)).replace("${N}", "1")
     lines = re.sub(r"\bRUN\b", str(folder), lines)
     lines = lines.replace("<the command, exactly as given>", f'"{sys.executable}" "{EXAMPLE}"')
     log = folder.parent / "log.tsv"
@@ -83,9 +89,7 @@ def _run_step(name: str, folder: Path) -> tuple[subprocess.CompletedProcess, Pat
         capture_output=True,
         text=True,
     )
-    inner = folder / "iter-1" if name in LOOPS else folder
-    rows = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
-    return result, inner / "corrections.jsonl", rows
+    return result, log.read_text(encoding="utf-8").splitlines() if log.exists() else []
 
 
 def _make_run(name: str, parent: Path) -> tuple[Path, Path]:
@@ -97,54 +101,106 @@ def _make_run(name: str, parent: Path) -> tuple[Path, Path]:
 
 
 @pytest.mark.parametrize("name", LOOPS + SINGLE)
-def test_a_run_that_left_no_verdicts_is_recorded(name: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize("reason", REASONS)
+@pytest.mark.parametrize("left", ["", PASS], ids=["nothing-left", "sound-looking-verdicts-left"])
+def test_a_failed_verifier_is_recorded_as_failed(
+    name: str, reason: str, left: str, tmp_path: Path
+) -> None:
+    """Whatever it left behind, and without touching that."""
     folder, corrections = _make_run(name, tmp_path)
-    result, _, rows = _run_step(name, folder)
+    if left:
+        corrections.write_text(left, encoding="utf-8")
+    result, rows = _run_step(name, folder, reason)
     assert result.returncode == 0, result.stderr
-    assert corrections.read_text(encoding="utf-8") == ""
     assert len(rows) == 1
-    assert f"\tsource={VERIFIERS[name]}\t" in rows[0]
-    assert "\tfile=empty\tchecked=0\t" in rows[0]
-    iteration = "1" if name in LOOPS else "-"
-    assert f"\trun=some-run\titeration={iteration}\t" in rows[0]
+    assert f"\tsource={VERIFIERS[name]}\trun=some-run\t" in rows[0]
+    assert f"\titeration={'1' if name in LOOPS else '-'}\t" in rows[0]
+    assert f"\tfile=failed\treason={reason}\tchecked=0\t" in rows[0]
+    assert corrections.exists() == bool(left)
+    assert not left or corrections.read_text(encoding="utf-8") == left
 
 
 @pytest.mark.parametrize("name", LOOPS + SINGLE)
-@pytest.mark.parametrize(("text", "state"), [(PASS, "complete"), (PASS + "not JSON\n", "damaged")])
-def test_a_verdicts_file_is_recorded_and_left_as_it_was(
-    name: str, text: str, state: str, tmp_path: Path
-) -> None:
+def test_the_same_failure_is_not_recorded_twice(name: str, tmp_path: Path) -> None:
+    """More than one passage leads to the step, so a second visit must do nothing."""
+    folder, _ = _make_run(name, tmp_path)
+    _run_step(name, folder, "timeout")
+    result, rows = _run_step(name, folder, "timeout")
+    assert result.returncode != 0
+    assert len(rows) == 1
+
+
+@pytest.mark.parametrize("name", LOOPS + SINGLE)
+def test_a_stand_in_that_cannot_be_made_records_nothing(name: str, tmp_path: Path) -> None:
+    """The verifier's own file is never given in its place."""
     folder, corrections = _make_run(name, tmp_path)
+    corrections.write_text(PASS, encoding="utf-8")
+    (corrections.parent / "verifier-failed-error.jsonl").mkdir()
+    result, rows = _run_step(name, folder, "error")
+    assert result.returncode != 0
+    assert rows == []
+
+
+@pytest.mark.parametrize("name", LOOPS + SINGLE)
+def test_verdicts_are_recorded_and_left_as_they_were(name: str, tmp_path: Path) -> None:
+    """A verifier that found a fault did its work, so this is no failed run."""
+    folder, corrections = _make_run(name, tmp_path)
+    text = PASS + '{"claim_id": "b", "status": "fail"}\n'
     corrections.write_text(text, encoding="utf-8")
-    result, _, rows = _run_step(name, folder)
+    result, rows = _run_step(name, folder)
     assert result.returncode == 0, result.stderr
     assert corrections.read_text(encoding="utf-8") == text
-    assert f"\tfile={state}\tchecked=1\t" in rows[0]
+    assert f"\tsource={VERIFIERS[name]}\t" in rows[0]
+    assert "\tfile=complete\treason=-\tchecked=2\tpass=1\tfail=1\t" in rows[0]
+
+
+@pytest.mark.parametrize("name", LOOPS + SINGLE)
+def test_the_reasons_are_those_the_example_knows(name: str) -> None:
+    assert re.findall(r"^- `([a-z]+)`: ", _step(name), flags=re.MULTILINE) == REASONS
+    known = re.search(r'"verifier-failed-\(([a-z|]+)\)', EXAMPLE.read_text(encoding="utf-8"))
+    assert known is not None and known.group(1).split("|") == REASONS
+
+
+@pytest.mark.parametrize("name", LOOPS[1:])
+def test_two_runs_never_share_a_folder(name: str) -> None:
+    """These two loops name the folder by the second, so making it must fail if it is there."""
+    text = _command(name)
+    assert re.search(r'(^|&& )mkdir "\$ITERATE_ROOT"$', text, flags=re.MULTILINE)
+    assert 'mkdir -p "$ITERATE_ROOT"' not in text
 
 
 def test_the_dataset_loop_can_record_a_run_that_left_no_folder(tmp_path: Path) -> None:
     """That command leaves the iteration's folder to its agents, who may have failed before it."""
     folder = tmp_path / "some-run"
     folder.mkdir()
-    result, _, rows = _run_step("data-profile-iterate.md", folder)
+    result, rows = _run_step("data-profile-iterate.md", folder, "error")
     assert result.returncode == 0, result.stderr
     assert len(rows) == 1
 
 
 @pytest.mark.parametrize(
-    ("name", "failure"),
+    ("name", "usable"),
     [
-        ("lit-scout-iterate.md", "error or its report never passed the check in Steps E and F."),
-        ("prior-art-scout-iterate.md", "error or the extraction in Step F failed."),
-        ("data-profile-iterate.md", "error, ran out of time, or left no verdicts file."),
+        ("lit-scout-iterate.md", "(any `VERDICT` but `INVALID`)"),
+        ("prior-art-scout-iterate.md", "(any `VERDICT` but `INVALID`)"),
+        ("data-profile-iterate.md", "(`VERDICT` is `PASS`, `PARTIAL`, or `FAIL`)"),
     ],
 )
-def test_a_loop_records_every_verdict_and_every_failed_verifier(name: str, failure: str) -> None:
+def test_a_loop_records_every_verdict_and_every_failed_verifier(name: str, usable: str) -> None:
     step = _flat(_step(name))
     assert "run it **once** in each iteration, straight after the count" in step
-    assert "**before acting on the verdict**, whatever the `VERDICT`, `INVALID` included" in step
-    assert f"Run it as well, before you stop, when the verifier returned an {failure}" in step
-    assert "except `INVALID`" not in _flat(_command(name))
+    assert "**before acting on the verdict**, whether the verifier succeeded or failed" in step
+    assert (
+        f"**If the verifier gave verdicts that you can act on**, whatever they say {usable}" in step
+    )
+    assert "**If the verifier failed**, run this instead, before you stop" in step
+
+
+@pytest.mark.parametrize("name", LOOPS + SINGLE)
+def test_a_failed_run_never_gets_the_verifiers_own_file(name: str) -> None:
+    step = _flat(_step(name))
+    assert "Never give the command the verifier's file for a failed run" in step
+    assert "because it is there already, the run is recorded" in step
 
 
 @pytest.mark.parametrize("name", LOOPS)

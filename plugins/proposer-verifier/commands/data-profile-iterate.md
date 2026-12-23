@@ -58,8 +58,11 @@ Before iteration 0:
 
    ```bash
    ITERATE_ROOT="${OUTPUT_DIR}/iterate-$(date +%Y%m%d-%H%M%S)"
-   mkdir -p "$ITERATE_ROOT"
+   mkdir -p "$OUTPUT_DIR" && mkdir "$ITERATE_ROOT"
    ```
+
+   If `mkdir` says that the folder is there already, another run started in
+   the same second: run both lines again. Two runs must never share a folder.
 
    Each iteration writes to `${ITERATE_ROOT}/iter-{N}/` so the full
    trajectory is preserved for inspection.
@@ -134,23 +137,43 @@ case skip this step and say nothing about it. Any other line is the
 user's command.
 
 If it is set, run it **once** in each iteration, straight after the count and
-**before acting on the verdict**, whatever the `VERDICT`, `INVALID`
-included. Run it as well, before you stop, when the verifier returned an
-error, ran out of time, or left no verdicts file. A record that left
-those runs out would hide how often the verifier itself fails. Only a run
-whose verifier never started has nothing to record. The command takes
-three arguments: the verifier's name, the verdicts file, and a short
-label for the run:
+**before acting on the verdict**, whether the verifier succeeded or failed. A
+record that left out the failures would hide how often the verifier itself
+fails. Only a run whose verifier never started has nothing to record. The
+command takes three arguments: the verifier's name, a verdicts file, and a
+short label for the run.
+
+**If the verifier gave verdicts that you can act on**, whatever they say
+(`VERDICT` is `PASS`, `PARTIAL`, or `FAIL`):
 
 ```bash
-mkdir -p "${ITERATE_ROOT}/iter-${N}" && touch "${ITERATE_ROOT}/iter-${N}/corrections.jsonl"
 <the command, exactly as given> data-profile-verifier \
   "${ITERATE_ROOT}/iter-${N}/corrections.jsonl" "$(basename "${ITERATE_ROOT}")-iter-${N}"
 ```
 
-`touch` makes an empty file if the verifier left none, and changes nothing
-in one that is there. An empty file is how the record shows a run without
-usable verdicts, so don't put anything in it.
+**If the verifier failed**, run this instead, before you stop:
+
+```bash
+mkdir -p "${ITERATE_ROOT}/iter-${N}" \
+  && ( set -C; : > "${ITERATE_ROOT}/iter-${N}/verifier-failed-REASON.jsonl" ) \
+  && <the command, exactly as given> data-profile-verifier \
+    "${ITERATE_ROOT}/iter-${N}/verifier-failed-REASON.jsonl" "$(basename "${ITERATE_ROOT}")-iter-${N}"
+```
+
+`REASON` is one word, the first of these that applies:
+
+- `error`: it returned an error, even if it left a file of verdicts.
+- `timeout`: it didn't return in time, even if it left a file of verdicts.
+- `incomplete`: it left no `corrections.jsonl`.
+- `invalid`: the count printed `VERDICT=INVALID`, `VERDICT=LEGACY`, or no
+  `VERDICT` line.
+
+The empty file stands in for the verifier's own, and its name says why the
+run failed. Never give the command the verifier's file for a failed run,
+however sound the file looks: the record would show a run that succeeded.
+`set -C` keeps the shell from writing over a file. If the stand-in can't be
+made because it is there already, the run is recorded, so leave it at that. If
+it can't be made for another reason, say so in one line and skip this step.
 
 The label is a folder or file name, never the user's request or any
 text from the report. This step is a record only. It never changes the

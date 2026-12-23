@@ -201,10 +201,11 @@ query). Each line of `corrections.jsonl` is one checked claim, with its `status`
 failure, a `failure_type` such as `confabulation`. Counting those over time tells you how often
 the first agent's claims fail checking, which is the evidence for whether verification is
 earning its cost in your own work. A failure of this command never changes a run's verdict. The
-plugin also runs it when a verifier gave no usable verdicts, so that your record shows how often
-that happens. The file is then empty, or has lines that can't be read or a status that the plugin
-doesn't accept, and your command needs to allow for that. One failure can't be seen in the file:
-the dataset verifier writes it directly, so if it stops part-way, a short file can look complete.
+plugin also runs it when the verifier itself failed, so that your record can show how often that
+happens. The file is then an empty one in the run's folder, named for the reason:
+`verifier-failed-error.jsonl`, or with `timeout`, `incomplete`, or `invalid` in place of `error`.
+Your command must allow for an empty file, and not take it for a run without faults. The record
+isn't exact: a run that is stopped part-way may leave none.
 
 **An example.**
 [`plugins/proposer-verifier/examples/verification-log.py`](plugins/proposer-verifier/examples/verification-log.py)
