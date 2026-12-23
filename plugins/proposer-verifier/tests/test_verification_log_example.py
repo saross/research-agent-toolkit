@@ -164,7 +164,7 @@ def test_with_nothing_set_the_row_goes_to_the_default_log(tmp_path: Path) -> Non
     log = tmp_path / ".local" / "state" / "proposer-verifier" / "verification-log.tsv"
     assert (result.returncode, result.stderr) == (0, "")
     assert result.stdout == (
-        f"verification log: recorded lit-scout-verifier, claims: 2 pass, 3 fail, in {log}\n"
+        f"verification log: recorded lit-scout-verifier, verdicts: 2 pass, 3 fail, in {log}\n"
     )
     row = log.read_bytes().decode("utf-8")
     assert row.count("\n") == 1 and row.endswith("\tunreadable=0\n")
@@ -279,7 +279,7 @@ def test_the_placeholder_is_not_a_claim(tmp_path: Path) -> None:
     run = Run(tmp_path, PLACEHOLDER)
     assert (run.row["file"], run.row["legacy"]) == ("legacy", "1")
     assert (run.row["checked"], run.row["unverifiable"]) == ("0", "0")
-    assert "claims: none" in run.result.stdout
+    assert "verdicts: none" in run.result.stdout
     assert run.err == ""
 
 

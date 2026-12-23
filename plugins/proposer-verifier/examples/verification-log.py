@@ -65,7 +65,8 @@ run some other way, for example by hand.
 the others separately, as runs that gave no sound result. Divide `fail` by the
 verdicts that settled something: `pass`, `fail`, `partial`, and
 `documentation_defect`. Leave out `unverifiable`, which means that nobody could
-check, for example because a registry was down. The plugin doesn't treat
+check, for example because a registry was down. If nothing was settled, there
+is no rate, which isn't a rate of zero. The plugin doesn't treat
 `partial` or `documentation_defect` as a failure, or as a pass. Say so if you
 count them otherwise.
 
@@ -320,7 +321,7 @@ def main(argv: list[str]) -> int:
         print(f"verification log: this run was not recorded: {error}", file=sys.stderr)
         return 1
     found = ", ".join(f"{counts[s]} {s}" for s in (*STATUSES, "other") if counts[s])
-    say(f"verification log: recorded {source}, claims: {found or 'none'}, in {log}", sys.stdout)
+    say(f"verification log: recorded {source}, verdicts: {found or 'none'}, in {log}", sys.stdout)
     if counts["unreadable"]:
         say(
             f"verification log: {counts['unreadable']} line(s) of the verdicts file could not be "
