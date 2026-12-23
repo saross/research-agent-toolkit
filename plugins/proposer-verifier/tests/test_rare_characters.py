@@ -220,6 +220,29 @@ def test_an_extracted_line_is_one_line_to_every_reader(tmp_path: Path, character
     assert [json.loads(line)["description"] for line in lines] == [f"a{character}{character}b"]
 
 
+@each_character
+@pytest.mark.parametrize("backslashes", [0, 1, 2, 3])
+def test_extracting_a_damaged_line_does_not_repair_it(
+    tmp_path: Path, character: str, backslashes: int
+) -> None:
+    """A lone backslash before one of these characters is an error in JSON. Written as an
+    escape, the character would turn it into a sound pair of backslashes."""
+    line = f'{{"claim_id": "a", "status": "pass", "description": "x{chr(92) * backslashes}'
+    line += f'{character}y"}}'
+    sound = backslashes % 2 == 0
+    assert (loop_tools.parse_record(line) is not None) == sound
+    marker, report = "corrections.jsonl", tmp_path / "report.md"
+    text = f"<!-- BEGIN {marker} -->\n```jsonl\n{line}\n```\n<!-- END {marker} -->\n"
+    report.write_text(text, encoding="utf-8")
+    target = tmp_path / "corrections.jsonl"
+    target.write_text('{"claim_id": "a", "status": "pass"}\n', encoding="utf-8")
+    run("loop_tools.py", "extract", report, marker, target)
+    counts = loop_tools.count_verdicts(target.read_text(encoding="utf-8"), "prior-art")
+    assert counts["VERDICT"] == ("PASS" if sound else "INVALID")
+    if sound:
+        assert json.loads(target.read_text(encoding="utf-8")) == json.loads(line)
+
+
 @pytest.mark.parametrize("character", ["\n", "\r", "\t", " ", *LINE_BREAKS.values()], ids=ascii)
 def test_an_identifier_cannot_add_a_line_to_the_counts(tmp_path: Path, character: str) -> None:
     """The commands act on the `VERDICT` line, so a claim must not be able to write one."""
@@ -238,5 +261,6 @@ def test_identifiers_that_differ_stay_different_in_the_counts() -> None:
     lines = [json.dumps({"claim_id": name, "status": "fail"}) for name in names]
     sets = {loop_tools.count_verdicts(line, "prior-art")["FAIL_SET"] for line in lines}
     assert len(sets) == len(names)
+    assert loop_tools.shown_id("a\x9bb\x00c") == "a%C2%9Bb%00c"  # control characters as well
     ordinary = '{"claim_id": "10.1234-p\u00e9-year", "status": "fail"}'
     assert loop_tools.count_verdicts(ordinary, "lit-scout")["FAIL_SET"] == "10.1234-p\u00e9-year"

@@ -62,7 +62,8 @@ read:
     TOTAL_CT                       all non-blank lines; always the sum of
                                    the counts above
     FAIL_SET                       the failed `claim_id`s, sorted, separated
-                                   by spaces; white space inside one is
+                                   by spaces, without white space at their
+                                   ends; white space inside one is
                                    written as in a web address (`%20`)
     VERDICT                        the outcome, worked out here so that it
                                    doesn't rest on reading the counts right
@@ -184,7 +185,12 @@ def json_line(record: dict) -> str:
 
 
 def one_line(text: str) -> str:
-    """Return a line of JSON with the characters that some readers split at written as escapes."""
+    """
+    Return a line of JSON with the characters that some readers split at written as escapes.
+
+    Args:
+        text: One line that is known to be sound JSON.
+    """
     for character in "\u0085\u2028\u2029":  # in JSON these occur only inside strings
         text = text.replace(character, f"\\u{ord(character):04x}")
     return text
@@ -198,7 +204,7 @@ def shown_id(claim_id: str) -> str:
     Otherwise an identifier with a line feed in it could print a line of its
     own, `VERDICT=PASS` for one, and one with a space would look like two.
     """
-    return re.sub(r"[\s%\x00-\x1f\x7f]", lambda found: quote(found[0]), claim_id)
+    return re.sub(r"[\s%\x00-\x1f\x7f-\x9f]", lambda found: quote(found[0]), claim_id)
 
 
 def extract_block(text: str, marker: str) -> list[str] | None:
@@ -336,7 +342,11 @@ def main(argv: list[str]) -> int:
         except OSError as error:
             print(f"loop_tools: {error}", file=sys.stderr)
             lines = None
-        text = "".join(one_line(line) + "\n" for line in lines or [])
+        # A line that is no sound record stays as it came, for `count` to refuse. An escape
+        # could repair it: a lone backslash before a rare character would become a pair.
+        text = "".join(
+            (one_line(line) if parse_record(line) else line) + "\n" for line in lines or []
+        )
         target.write_text(text, encoding="utf-8")
         if not lines:
             print(f"loop_tools: no complete {marker} block in {source}", file=sys.stderr)
