@@ -8,6 +8,7 @@ using mocked HTTP responses. Does not hit real APIs.
 import base64
 import itertools
 import json
+import os
 import subprocess
 import sys
 import urllib.parse
@@ -38,6 +39,12 @@ def _no_openalex_key(monkeypatch):
     key of its own (`with_openalex_key`).
     """
     monkeypatch.setattr(lit_search, "OPENALEX_API_KEY", "")
+
+
+@pytest.fixture(autouse=True)
+def _no_s2_key(monkeypatch):
+    """The same for Semantic Scholar, whose refusals get more attempts with a key."""
+    monkeypatch.setattr(lit_search, "S2_API_KEY", "")
 
 
 @pytest.fixture
@@ -2093,6 +2100,96 @@ class TestRetryAfterAndBackoff:
         assert delays[1] > delays[0], "the backoff is flat, not exponential"
         assert all(d <= 10.0 for d in delays), delays
         assert delays[-1] == 10.0, "the cap is not applied"
+
+
+class TestSemanticScholarRefusals:
+    """
+    With a key, a refusal by Semantic Scholar gets six attempts, and waits that stay short.
+
+    Measured on 24 December 2026: it refused 17 of 32 requests that kept within the key's limit.
+    """
+
+    URL = f"https://{lit_search.S2_HOST}/graph/v1/paper/x"
+
+    @pytest.fixture(autouse=True)
+    def _settings(self, monkeypatch, reset_pacing):
+        monkeypatch.setattr(lit_search, "S2_API_KEY", "synthetic-s2-key-not-a-secret")
+        monkeypatch.setattr(lit_search, "MAX_RETRIES", 4)
+        monkeypatch.setattr(lit_search, "S2_MAX_RETRIES", 6)
+        monkeypatch.setattr(lit_search.random, "uniform", lambda a, b: 0.0)
+        monkeypatch.setattr(lit_search, "_pace_host", lambda host: None)
+
+    @staticmethod
+    def _get(statuses: list[int], url: str = URL, source: str = "s2", **more: dict):
+        """Look *url* up with these answers. Return the result and the number of requests."""
+        answers = [
+            FakeResponse(200, {"ok": True}) if status == 200 else FakeResponse(status, **more)
+            for status in statuses
+        ]
+        client = RecordingClient(answers)
+        return lit_search._safe_get(client, url, source), len(client.calls)
+
+    def test_five_refusals_are_borne(self, no_real_sleep):
+        assert self._get([429] * 5 + [200]) == ({"ok": True}, 6)
+        assert no_real_sleep == [2.0, 4.0, 8.0, 8.0, 8.0]
+
+    def test_the_sixth_ends_it_and_the_log_counts_them(self, no_real_sleep, caplog):
+        assert self._get([429] * 7) == (None, 6)
+        assert "still rate-limited after 6 attempts" in caplog.text
+        assert "retry 5/5" in caplog.text
+
+    def test_without_a_key_there_are_four(self, no_real_sleep, monkeypatch, caplog):
+        monkeypatch.setattr(lit_search, "S2_API_KEY", "")
+        assert self._get([429] * 7) == (None, 4)
+        assert "still rate-limited after 4 attempts" in caplog.text
+
+    def test_other_services_get_four_and_longer_waits(self, no_real_sleep, monkeypatch):
+        url = f"https://{lit_search.CROSSREF_HOST}/works/x"
+        assert self._get([429] * 7, url, "crossref") == (None, 4)
+        monkeypatch.setattr(lit_search, "MAX_RETRIES", 6)
+        no_real_sleep.clear()
+        assert self._get([429] * 7, url, "crossref") == (None, 6)
+        assert no_real_sleep == [2.0, 4.0, 8.0, 16.0, 32.0]
+
+    def test_fewer_for_semantic_scholar_does_not_mean_fewer_for_others(
+        self, no_real_sleep, monkeypatch
+    ):
+        monkeypatch.setattr(lit_search, "S2_MAX_RETRIES", 1)
+        assert self._get([429] * 7) == (None, 1)
+        url = f"https://{lit_search.CROSSREF_HOST}/works/x"
+        assert self._get([429] * 7, url, "crossref") == (None, 4)
+
+    def test_a_server_error_gets_four_even_after_refusals(self, no_real_sleep):
+        assert self._get([503] * 7) == (None, 4)
+        assert self._get([429, 429, 429, 429, 503, 200]) == (None, 5)
+
+    def test_a_longer_wait_that_the_server_asks_for_is_kept(self, no_real_sleep):
+        result, asked = self._get([429, 200], headers={"Retry-After": "42"})
+        assert (result, asked) == ({"ok": True}, 2) and no_real_sleep == [42.0]
+
+    @pytest.mark.parametrize(
+        ("settings", "expected"),
+        [
+            ({}, (4, 6)),
+            ({"LIT_SEARCH_MAX_RETRIES": "2"}, (2, 2)),
+            ({"LIT_SEARCH_S2_MAX_RETRIES": "9"}, (4, 9)),
+            ({"LIT_SEARCH_MAX_RETRIES": "3", "LIT_SEARCH_S2_MAX_RETRIES": "1"}, (3, 1)),
+        ],
+        ids=["neither", "all", "s2", "both"],
+    )
+    def test_the_numbers_come_from_the_environment(self, settings, expected):
+        """Someone who asked for fewer attempts everywhere gets fewer here too."""
+        code = "import lit_search as m; print(m.MAX_RETRIES, m.S2_MAX_RETRIES)"
+        env = {k: v for k, v in os.environ.items() if not k.startswith("LIT_SEARCH_")}
+        out = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=Path(lit_search.__file__).parent,
+            env={**env, **settings, "PYTHONDONTWRITEBYTECODE": "1"},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        assert tuple(map(int, out.split())) == expected
 
 
 class TestCredentialScope:
