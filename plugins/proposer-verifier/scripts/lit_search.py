@@ -155,6 +155,11 @@ def _bare_doi(doi: str) -> str | None:
         return None
 
 
+def _doi_path(doi: str, safe: str = "") -> str:
+    """Return the DOI name that *doi* gives, encoded once for an address (see `_bare_doi`)."""
+    return urllib.parse.quote(_bare_doi(doi) or doi, safe=safe)
+
+
 def _doi_key(doi: str) -> str:
     """
     Return *doi* in the form in which two DOI names are compared for identity.
@@ -1114,38 +1119,41 @@ def _count(value: Any) -> int | None:
     return value if type(value) is int and value >= 0 else None
 
 
-def _is_of(doi: str, record: dict, arxiv_id: Any = None) -> bool:
+def _is_of(asked: str, source: str, named: Any, arxiv_id: Any = None) -> bool:
     """
     Say whether a source's record is of the paper that was asked for.
 
     A source can answer with another paper's record, whose count and authors
-    would then pass for this one's. Only a record that names another DOI is
+    would then pass for this one's. Only a record that names another paper is
     known to be one. A record that names none is taken as before.
 
     Semantic Scholar keeps one record for a preprint and its published
-    version, under the published DOI. So for an arXiv DOI, its record is the
-    right one if it names the same arXiv paper.
+    version, under the published DOI. For the preprint's own DOI that is
+    another paper's record too: its title, authors, and year can differ.
 
     Args:
-        doi: The DOI that was asked for.
-        record: The source's record, normalised.
-        arxiv_id: The arXiv identifier that the source gives, if it does.
+        asked: The DOI name that was asked for, from `_bare_doi`.
+        source: The source, for the log.
+        named: The DOI that the record names, as the source wrote it. It may
+            be a link, whose name is percent-encoded.
+        arxiv_id: The arXiv identifier that the record names, if it does.
     """
-    own = record.get("doi")
-    if not isinstance(own, str) or not own.strip():
-        return True
-    wanted = _bare_doi(doi) or doi
-    if _same_doi(_bare_doi(own) or own, wanted):
-        return True
-    preprint = re.fullmatch(r"10\.48550/arxiv\.(.+?)(v\d+)?", wanted, re.IGNORECASE)
-    if preprint and isinstance(arxiv_id, str) and arxiv_id.lower() == preprint[1].lower():
-        return True
-    log.warning(
-        "metadata: %s answered with the record of another paper (%s), which is left out",
-        record.get("source"),
-        own,
-    )
-    return False
+    if isinstance(named, str) and named.strip():
+        own = _bare_doi(named)
+        same = own is not None and _same_doi(own, asked)
+    else:
+        preprint = re.fullmatch(r"10\.48550/arxiv\.(.+?)(v\d+)?", asked, re.IGNORECASE)
+        named = arxiv_id
+        same = not (preprint and isinstance(arxiv_id, str) and arxiv_id.strip()) or (
+            re.sub(r"v\d+$", "", arxiv_id.strip().lower()) == preprint[1].lower()
+        )
+    if not same:
+        log.warning(
+            "metadata: %s answered with the record of another paper (%s), which is left out",
+            source,
+            named,
+        )
+    return same
 
 
 def _normalise_s2(raw: dict) -> dict[str, Any]:
@@ -1157,8 +1165,8 @@ def _normalise_s2(raw: dict) -> dict[str, Any]:
             authors.append(name)
 
     # Extract DOI from externalIds
-    external_ids = raw.get("externalIds", {}) or {}
-    doi = external_ids.get("DOI")
+    external_ids = raw.get("externalIds")
+    doi = external_ids.get("DOI") if isinstance(external_ids, dict) else None
 
     return {
         "title": raw.get("title"),
@@ -1186,9 +1194,9 @@ def _normalise_openalex(raw: dict) -> dict[str, Any]:
         if name:
             authors.append(name)
 
-    # OpenAlex DOI includes a URL prefix (various formats seen)
+    # OpenAlex gives the DOI as a link, in which the name is percent-encoded
     doi_url = raw.get("doi") or ""
-    doi = re.sub(r"^https?://(dx\.)?doi\.org/", "", doi_url) if doi_url else None
+    doi = _bare_doi(doi_url) if doi_url else None
 
     # OpenAlex ID is a URL like https://openalex.org/W1234567
     oa_id = raw.get("id", "")
@@ -1644,15 +1652,15 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
     Only when that fails too is the result "No metadata found".
     """
     results = []
+    asked = _bare_doi(doi)
+    if not asked:
+        return {"error": f"No DOI can be read from: {doi}"}
 
     # CrossRef
-    data = _safe_get(
-        client, f"{CROSSREF_BASE}/works/{urllib.parse.quote(doi, safe='')}", "crossref"
-    )
-    if data and isinstance(data.get("message"), dict):
-        record = _normalise_crossref(data["message"])
-        if _is_of(doi, record):
-            results.append(record)
+    data = _safe_get(client, f"{CROSSREF_BASE}/works/{_doi_path(doi)}", "crossref")
+    message = data.get("message") if data else None
+    if message and isinstance(message, dict) and _is_of(asked, "crossref", message.get("DOI")):
+        results.append(_normalise_crossref(message))
 
     # Semantic Scholar
     s2_fields = (
@@ -1661,32 +1669,32 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
     )
     data = _safe_get(
         client,
-        f"{S2_BASE}/paper/DOI:{urllib.parse.quote(doi, safe='')}",
+        f"{S2_BASE}/paper/DOI:{_doi_path(doi)}",
         "s2",
         params={"fields": s2_fields},
     )
-    if data and data.get("paperId"):
+    ids = data.get("externalIds") if data else None
+    ids = ids if isinstance(ids, dict) else {}
+    if data and data.get("paperId") and _is_of(asked, "s2", ids.get("DOI"), ids.get("ArXiv")):
         record = _normalise_s2(data)
         # Add extra S2 fields
         record["reference_count"] = data.get("referenceCount")
         record["fields_of_study"] = data.get("fieldsOfStudy")
         record["publication_types"] = data.get("publicationTypes")
-        if _is_of(doi, record, (data.get("externalIds") or {}).get("ArXiv")):
-            results.append(record)
+        results.append(record)
 
     # OpenAlex
     data = _safe_get(
         client,
-        f"{OPENALEX_BASE}/works/doi:{urllib.parse.quote(doi, safe='')}",
+        f"{OPENALEX_BASE}/works/doi:{_doi_path(doi)}",
         "openalex",
         params=_polite(),
     )
-    if data and data.get("id"):
+    if data and data.get("id") and _is_of(asked, "openalex", data.get("doi")):
         record = _normalise_openalex(data)
         record["is_oa"] = data.get("open_access", {}).get("is_oa")
         record["oa_url"] = data.get("open_access", {}).get("oa_url")
-        if _is_of(doi, record):
-            results.append(record)
+        results.append(record)
 
     if not results:
         # No index holds the DOI (or none could be read): ask doi.org, which
@@ -1737,9 +1745,7 @@ def cmd_references(
     openalex_papers: list[dict] = []
 
     # CrossRef: reference array
-    data = _safe_get(
-        client, f"{CROSSREF_BASE}/works/{urllib.parse.quote(doi, safe='')}", "crossref"
-    )
+    data = _safe_get(client, f"{CROSSREF_BASE}/works/{_doi_path(doi)}", "crossref")
     if data and "message" in data:
         refs = data["message"].get("reference", [])
         for ref in refs:
@@ -1769,7 +1775,7 @@ def cmd_references(
     )
     data = _safe_get(
         client,
-        f"{S2_BASE}/paper/DOI:{urllib.parse.quote(doi, safe='')}",
+        f"{S2_BASE}/paper/DOI:{_doi_path(doi)}",
         "s2",
         params={"fields": s2_fields},
     )
@@ -1787,7 +1793,7 @@ def cmd_references(
     # OpenAlex: referenced_works list (gives OpenAlex IDs, need to resolve)
     data = _safe_get(
         client,
-        f"{OPENALEX_BASE}/works/doi:{urllib.parse.quote(doi, safe='')}",
+        f"{OPENALEX_BASE}/works/doi:{_doi_path(doi)}",
         "openalex",
         params=_polite(),
     )
@@ -1855,7 +1861,7 @@ def cmd_citations(
     )
     data = _safe_get(
         client,
-        f"{S2_BASE}/paper/DOI:{urllib.parse.quote(doi, safe='')}",
+        f"{S2_BASE}/paper/DOI:{_doi_path(doi)}",
         "s2",
         params={"fields": s2_fields},
     )
@@ -1872,7 +1878,7 @@ def cmd_citations(
     # First resolve DOI to OpenAlex ID
     oa_data = _safe_get(
         client,
-        f"{OPENALEX_BASE}/works/doi:{urllib.parse.quote(doi, safe='')}",
+        f"{OPENALEX_BASE}/works/doi:{_doi_path(doi)}",
         "openalex",
         params=_polite({"select": "id"}),
     )
@@ -1979,7 +1985,7 @@ def cmd_openalex_cited_by(
     # Resolve DOI to OpenAlex ID
     oa_data = _safe_get(
         client,
-        f"{OPENALEX_BASE}/works/doi:{urllib.parse.quote(doi, safe='')}",
+        f"{OPENALEX_BASE}/works/doi:{_doi_path(doi)}",
         "openalex",
         params=_polite({"select": "id,cited_by_count"}),
     )
@@ -2465,12 +2471,10 @@ def _fetch_bibtex_record(
     that outlasted its retries skipped the resolver altogether. Each source
     keeps its own bounded retries through ``_request_with_retry``.
     """
-    crossref = (
-        f"{CROSSREF_BASE}/works/{urllib.parse.quote(doi, safe='')}/transform/application/x-bibtex"
-    )
+    crossref = f"{CROSSREF_BASE}/works/{_doi_path(doi)}/transform/application/x-bibtex"
     # The resolver forwards to whichever registry holds the DOI (DataCite
     # for arXiv and Zenodo, among others).
-    resolver = f"{DOI_RESOLVER}/{urllib.parse.quote(doi, safe='/')}"
+    resolver = f"{DOI_RESOLVER}/{_doi_path(doi, safe='/')}"
     # CrossRef keeps the caller's headers, whose User-Agent may carry the
     # polite-pool contact address. The resolver leg, and every hop of its
     # redirects, identifies the tool alone, as the other doi.org requests do

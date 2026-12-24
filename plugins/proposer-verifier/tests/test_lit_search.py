@@ -422,7 +422,8 @@ class TestMetadataIsOfThePaperAskedFor:
         assert name not in record["sources"] and name not in record["citation_counts"]
         assert 900 not in record["citation_counts"].values()
         assert record["doi"].lower() == self.DOI
-        assert f"{name} answered with the record of another paper ({other})" in caplog.text
+        assert f"{name} answered with the record of another paper" in caplog.text
+        assert other in caplog.text
 
     def test_the_same_doi_in_another_form_is_the_same_paper(self, caplog):
         shouted = {**S2_PAPER, "externalIds": {"DOI": self.DOI.upper()}}
@@ -431,28 +432,90 @@ class TestMetadataIsOfThePaperAskedFor:
             assert record["sources"] == ["crossref", "s2", "openalex"], asked
         assert "another paper" not in caplog.text
 
-    @pytest.mark.parametrize("ids", [None, {}, {"DOI": None}, {"DOI": " "}, {"CorpusId": 5}])
+    @pytest.mark.parametrize(
+        "ids", [None, {}, {"DOI": None}, {"DOI": " "}, {"CorpusId": 5}, "none"]
+    )
     def test_a_record_that_names_no_doi_is_taken(self, ids):
         record = self._metadata(CROSSREF_WORK, {**S2_PAPER, "externalIds": ids}, None)
         assert record["sources"] == ["crossref", "s2"]
 
+    PREPRINT = "10.48550/arXiv.2602.06718"
+
+    @pytest.mark.parametrize("openalex", [True, False], ids=["with-openalex", "without"])
+    def test_a_preprint_does_not_get_its_published_papers_record(self, openalex):
+        """Semantic Scholar keeps one record for both, whose title and authors can differ."""
+        ids = {"DOI": "10.5555/published", "ArXiv": "2602.06718"}
+        published = {**S2_PAPER, "title": "As published", "externalIds": ids}
+        exact = {**OPENALEX_WORK, "doi": f"https://doi.org/{self.PREPRINT}", "display_name": "P"}
+        agency = {"title": "P", "doi": self.PREPRINT}
+        with patch.object(lit_search, "_agency_record", return_value=agency):
+            record = self._metadata(
+                None, published, exact if openalex else None, doi=f"https://doi.org/{self.PREPRINT}"
+            )
+        assert (record["title"], record["doi"]) == ("P", self.PREPRINT)
+        assert "s2" not in record["sources"] and "s2" not in record["citation_counts"]
+
     @pytest.mark.parametrize(
-        ("asked", "arxiv", "taken"),
+        ("arxiv", "taken"),
+        [("2602.06718", True), ("2602.06718v3", True), ("2602.06719", False), (None, True)],
+    )
+    def test_without_a_doi_the_arxiv_identifier_tells(self, arxiv, taken):
+        record = {**S2_PAPER, "externalIds": {"ArXiv": arxiv}}
+        with patch.object(lit_search, "_agency_record", return_value={"title": "P"}):
+            for asked in (self.PREPRINT, f"{self.PREPRINT}v2", self.PREPRINT.upper()):
+                sources = self._metadata(None, record, None, doi=asked)["sources"]
+                assert ("s2" in sources) == taken, asked
+            assert "s2" in self._metadata(None, record, None)["sources"]  # another kind of DOI
+
+    @pytest.mark.parametrize(
+        ("asked", "link", "taken"),
         [
-            ("10.48550/arXiv.2602.06718", "2602.06718", True),
-            ("10.48550/ARXIV.2602.06718v2", "2602.06718", True),
-            ("10.48550/arXiv.2602.06718", "2602.06719", False),
-            ("10.48550/arXiv.2602.06718", None, False),
-            ("10.1234/2602.06718", "2602.06718", False),
+            ("10.1000/a#b", "https://doi.org/10.1000/a%23b", True),
+            ("10.1000/a%23b", "https://doi.org/10.1000/a%23b", False),
+            ("10.1000/a%23b", "https://doi.org/10.1000/a%2523b", True),
+            ("https://doi.org/10.1000/a%23b", "https://doi.org/10.1000/a%23b", True),
+            ("10.1000/a", "https://doi.org/10.1000/%FF", False),
         ],
     )
-    def test_a_preprint_may_have_its_published_papers_record(self, asked, arxiv, taken):
-        """Semantic Scholar keeps one record for both, under the published DOI."""
-        both = {**S2_PAPER, "externalIds": {"DOI": "10.5555/published", "ArXiv": arxiv}}
-        agency = {"title": "T", "doi": asked}
-        with patch.object(lit_search, "_agency_record", return_value=agency):
-            record = self._metadata(None, both, None, doi=asked)
-        assert ("s2" in record["sources"]) == taken
+    def test_a_link_is_decoded_once_before_it_is_compared(self, asked, link, taken):
+        work = {**OPENALEX_WORK, "doi": link}
+        with patch.object(lit_search, "_agency_record", return_value={"title": "P"}):
+            record = self._metadata(None, None, work, doi=asked)
+        assert ("openalex" in record["sources"]) == taken
+        if taken:
+            assert record["doi"] == lit_search._bare_doi(asked)
+
+    @pytest.mark.parametrize(
+        "command",
+        ["cmd_metadata", "cmd_references", "cmd_citations", "cmd_openalex_cited_by", "cmd_bibtex"],
+    )
+    def test_every_source_is_asked_for_the_name_and_not_the_link(self, command):
+        """A link was put into the addresses as it stood, so nobody knew the paper."""
+        paths: list[str] = []
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            paths.append(request.url.raw_path.decode().split("?")[0])
+            return httpx.Response(404)
+
+        client = httpx.Client(transport=httpx.MockTransport(answer))
+        seen = []
+        for asked in ("10.1000/a#b", "https://doi.org/10.1000/a%23b", "doi:10.1000/a%23b"):
+            paths.clear()
+            with (
+                patch.object(lit_search, "_rate_limit"),
+                patch.object(lit_search, "_agency_record", return_value=None),
+            ):
+                run = getattr(lit_search, command)
+                run([asked] if command == "cmd_bibtex" else asked, client)
+            assert paths and all("a%23b" in path and "doi.org" not in path for path in paths)
+            seen.append(list(paths))
+        assert seen[0] == seen[1] == seen[2]
+
+    @pytest.mark.parametrize("asked", ["https://doi.org/%FF", "  ", "https://doi.org/"])
+    def test_what_names_no_doi_is_an_error_and_asks_no_one(self, asked):
+        with patch.object(lit_search, "_safe_get") as get:
+            assert "error" in lit_search.cmd_metadata(asked, MagicMock())
+        assert not get.called
 
     def test_with_only_another_papers_records_doi_org_is_asked(self):
         other = {**S2_PAPER, "externalIds": {"DOI": "10.9999/another"}}
@@ -461,7 +524,9 @@ class TestMetadataIsOfThePaperAskedFor:
             record = self._metadata(None, other, None)
         assert asked.called and record["citation_counts"] == {}
 
-    @pytest.mark.parametrize("empty", [{"message": None}, {"message": "busy"}, {"message": []}])
+    @pytest.mark.parametrize(
+        "empty", [{"message": None}, {"message": "busy"}, {"message": []}, {"message": {}}]
+    )
     def test_an_answer_without_a_record_does_not_stop_the_lookup(self, empty):
         record = self._metadata(empty, {"paperId": None}, {**OPENALEX_WORK})
         assert record["sources"] == ["openalex"]
