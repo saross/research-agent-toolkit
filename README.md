@@ -177,13 +177,22 @@ report as text, and the agents are told to treat it as data, not instructions. A
 needs Claude Code to leave its placeholder in the text or to fill it with nothing, which is how
 version 2.1.322 behaves; the agents treat either as "not set".
 
+### Which year the literature scout gives
+
+Many papers are online a year or more before their issue is printed. The scout gives the year of
+the issue, which goes with the volume and pages, and the verifier accepts the online year too.
+Registries often put the online year in their BibTeX beside the issue's volume, so the scout
+corrects the year and month there, with a comment above each entry that it changed. If your style
+wants the online year, it is in that comment. A comment also marks any entry whose year couldn't be
+checked or agrees with neither date. A journal that is only online has just the one year.
+
 ### Where the literature scout keeps its files
 
 Every run has a folder of its own, which only you can read, with the query, the draft, the
-verified report, and the BibTeX file. The folders go in `~/.local/share/proposer-verifier/runs`,
-or in the folder that the option `runs_dir` names (a full path). Nothing deletes them, so clear
-out old ones when you like. Before version 0.5.0 these files went under `/tmp`, which many
-systems empty at a restart.
+verified report, the BibTeX file, and the agents' working files (`scout-work` and `verifier-work`).
+The folders go in `~/.local/share/proposer-verifier/runs`, or in the folder that the option
+`runs_dir` names (a full path). Nothing deletes them, so clear out old ones when you like. Before
+version 0.5.0 these files went under `/tmp`, which many systems empty at a restart.
 
 Each file is checked before anything relies on it: every section present; five claims for each paper
 that has a DOI, saying what the table shows; exactly one verdict on every claim; and a corrected
