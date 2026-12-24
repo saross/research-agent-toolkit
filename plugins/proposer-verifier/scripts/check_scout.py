@@ -50,14 +50,13 @@ drafts looked before the block existed. The output file is written only on
 
 from __future__ import annotations
 
-import json
 import re
 import sys
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from loop_tools import extract_block, parse_record
+from loop_tools import extract_block, json_line, parse_record, text_lines
 from split_claims import canonical_doi
 
 CATEGORIES = ("authors", "year", "title", "citation_count", "doi_resolves")
@@ -106,7 +105,7 @@ def read_sections(text: str) -> dict[str, str]:
     """
     sections: dict[str, list[str]] = {}
     under: list[str] = []  # lines before the first heading go nowhere
-    for line in text.splitlines():
+    for line in text_lines(text):
         if not line.startswith("## "):
             under.append(line)
             continue
@@ -122,7 +121,7 @@ def repeated_sections(text: str) -> list[str]:
     Only the first would be checked, and a reader sees both. Two headings
     count as the same section when one begins with the other's fixed name.
     """
-    headings = [line[3:].strip().casefold() for line in text.splitlines() if line.startswith("## ")]
+    headings = [line[3:].strip().casefold() for line in text_lines(text) if line.startswith("## ")]
     known = (*DRAFT_SECTIONS, *REPORT_SECTIONS)
     named = [
         next((name for name in known if heading.startswith(name.casefold())), heading)
@@ -161,7 +160,7 @@ def read_table(section: str) -> tuple[list[Row], list[str]]:
     problems: list[str] = []
     names: list[str] | None = None  # the columns of the table being read
     tables = 0
-    for line in map(str.strip, section.splitlines()):
+    for line in map(str.strip, text_lines(section)):
         if not line.startswith("|"):
             names = None
             continue
@@ -226,7 +225,7 @@ def same_value(first: object, second: object) -> bool:
 
 def last_line(text: str) -> str:
     """Return the last line of `text` that isn't blank."""
-    return next((line.strip() for line in reversed(text.splitlines()) if line.strip()), "")
+    return next((line.strip() for line in reversed(text_lines(text)) if line.strip()), "")
 
 
 def read_block(text: str, marker: str, problems: list[str]) -> list[dict]:
@@ -446,8 +445,7 @@ def has_claims_block(text: str) -> bool:
 
 def write_records(target: Path, records: list[dict]) -> None:
     """Write one JSON object to a line."""
-    lines = (json.dumps(record, ensure_ascii=False) + "\n" for record in records)
-    target.write_text("".join(lines), encoding="utf-8")
+    target.write_text("".join(map(json_line, records)), encoding="utf-8")
 
 
 def main(argv: list[str]) -> int:
@@ -462,18 +460,19 @@ def main(argv: list[str]) -> int:
     target = Path(argv[-1])
     try:
         target.write_text("", encoding="utf-8")
-        text = Path(argv[2]).read_text(encoding="utf-8", errors="replace")
+        text = Path(argv[2]).read_text(encoding="utf-8-sig", errors="replace")
         if argv[1] == "draft":
             if not has_claims_block(text):
                 print(f"check_scout: {argv[2]} has no claims block", file=sys.stderr)
                 return 3
             records, problems = check_draft(text)
         else:
-            draft = Path(argv[3]).read_text(encoding="utf-8", errors="replace")
-            lines = Path(argv[4]).read_text(encoding="utf-8").splitlines()
+            draft = Path(argv[3]).read_text(encoding="utf-8-sig", errors="replace")
+            # This script wrote the claims itself, so they start with no byte order mark.
+            lines = text_lines(Path(argv[4]).read_text(encoding="utf-8"))
             claims, faults = check_draft(draft) if has_claims_block(draft) else ([], [])
             records, problems = check_report(text, draft, claims)
-            if [json.loads(line) for line in lines if line.strip()] != claims:
+            if [parse_record(line) for line in lines if line.strip()] != claims:
                 problems.append(f"{argv[4]} doesn't hold the draft's claims: check the draft again")
             problems += [f"the draft: {line}" for line in faults]
     except (OSError, ValueError) as error:
