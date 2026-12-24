@@ -196,11 +196,12 @@ def as_shown(category: str, text: object) -> str:
     Reduce a claimed value, or the cell that shows it, to a form that can be compared.
 
     Authors come without the year that follows them, a year on its own, and a
-    count without separators. No value at all is an empty string.
+    count without separators. A row may show two years, "(2025; online 2024)";
+    the claim is about the first. No value at all is an empty string.
     """
     value = "" if text is None else plain(text)
     if category in ("authors", "year"):
-        dated = re.fullmatch(r"(.*?)\s*\((\d{4})[a-z]?\)", value)
+        dated = re.fullmatch(r"(.*?)\s*\((\d{4})[a-z]?(?:; online \d{4})?\)", value)
         if category == "year":
             value = dated.group(2) if dated else value
         elif dated:

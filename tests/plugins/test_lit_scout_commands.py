@@ -100,6 +100,30 @@ def test_the_agents_keep_working_files_in_the_run_folder(name: str, folder: str)
     assert f"folder named `{folder}` inside the folder that holds `output_path`" in text
 
 
+@pytest.mark.parametrize(
+    ("name", "rule"),
+    [
+        ("lit-scout-verifier.md", "**Read no other file of the run,** apart from your own working"),
+        ("lit-scout-verifier.md", "not the proposer's in `scout-work`, and nothing from another"),
+        ("lit-scout-verifier.md", "matches `year`, `year_print`, or `year_online` exactly"),
+        ("lit-scout-verifier.md", "| Exact match with `year`, `year_print`, or `year_online` |"),
+        ("lit-scout-verifier.md", "| More than one year from all three |"),
+        (
+            "lit-scout-verifier.md",
+            "if `sources_unanswered` names a source and the claim is **above** every count you "
+            "have, the claim is `unverifiable`",
+        ),
+        ("lit-scout-verifier.md", "`sources_unanswered` names a source: that is `unverifiable` |"),
+        ("lit-scout.md", "Don't query those three services directly with `curl` or WebFetch"),
+        ("lit-scout.md", "`Smith & Jones (2025; online 2024)`"),
+        ("lit-scout.md", "The `year` claim's `value` is still `year` alone"),
+    ],
+)
+def test_the_agents_keep_the_rules_that_the_scripts_rely_on(name: str, rule: str) -> None:
+    """Only the agents apply these. A slip here makes sound claims fail, or bad ones pass."""
+    assert rule in _flat((PLUGIN / "agents" / name).read_text())
+
+
 def test_the_users_library_commands_are_given_ten_minutes() -> None:
     """The default of two minutes can stop an import after it has created items."""
     scout = _flat((PLUGIN / "agents" / "lit-scout.md").read_text())

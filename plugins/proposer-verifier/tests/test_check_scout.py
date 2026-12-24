@@ -205,6 +205,15 @@ def test_the_table_shows_what_is_claimed(old: str, new: str, category: str) -> N
     assert f"row 2 doesn't show the {category} that is claimed" in draft_problems(text)
 
 
+def test_a_row_may_show_the_online_year_beside_the_issues() -> None:
+    """The claim is about the first of the two, and nothing but that form is let through."""
+    shown = "Ash & Birch (2020; online 2019)"
+    assert draft_problems(draft().replace("Ash & Birch (2020) |", f"{shown} |")) == ""
+    for wrong in ("(2019; online 2020)", "(2020; 2019)", "(2020; online)", "(2020; print 2019)"):
+        text = draft().replace("Ash & Birch (2020) |", f"Ash & Birch {wrong} |")
+        assert "year" in draft_problems(text), wrong
+
+
 def test_formatting_is_not_a_difference() -> None:
     marked = table_row(2).replace("A \\| B", "**A  \\| b**").replace("| 7 |", "| `7` |")
     assert draft_problems(draft().replace(table_row(2), marked)) == ""
