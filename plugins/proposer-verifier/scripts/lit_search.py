@@ -281,6 +281,16 @@ BASE_BACKOFF = _env_float("LIT_SEARCH_BASE_BACKOFF", 2.0)  # seconds (attempt 0)
 MAX_BACKOFF = _env_float("LIT_SEARCH_MAX_BACKOFF", 60.0)  # cap on a single sleep
 BACKOFF_JITTER = _env_float("LIT_SEARCH_BACKOFF_JITTER", 0.5)  # +/- fraction
 
+# Semantic Scholar refuses many requests that keep well within a key's limit: 17 of 32 on
+# 24 December 2026, sent 4 seconds or more apart, never with a Retry-After. If each were refused
+# by chance alone, four attempts would give up on 8 papers in 100, and six on 2 (refusals can
+# also come together, so this is only a guide). So with a key its refusals get more attempts, and
+# shorter waits, of about 8 seconds, so that one lookup seldom waits longer than half a
+# minute. Without a key there are days when most requests are refused, and more attempts would
+# mostly take longer.
+S2_MAX_RETRIES = _env_int("LIT_SEARCH_S2_MAX_RETRIES", _env_int("LIT_SEARCH_MAX_RETRIES", 6))
+S2_LONGEST_BACKOFF_ATTEMPT = 2  # waits stop growing at this attempt's: 2, 4, 8, 8, 8 seconds
+
 # Optional Semantic Scholar API key (higher authenticated limits). Not
 # required — absence simply uses the public unauthenticated tier, exactly as
 # before. Both common env-var spellings are accepted.
@@ -611,6 +621,16 @@ def _is_retryable_status(status_code: int) -> bool:
     return status_code == 429 or 500 <= status_code < 600
 
 
+def _is_s2_refusal(host: str, status_code: int) -> bool:
+    """True if Semantic Scholar refused a request that a key was sent with."""
+    return host == S2_HOST and bool(S2_API_KEY) and status_code == 429
+
+
+def _attempts_allowed(host: str, status_code: int) -> int:
+    """Return how many attempts a request gets in all, after an answer with this status."""
+    return S2_MAX_RETRIES if _is_s2_refusal(host, status_code) else MAX_RETRIES
+
+
 def _request_with_retry(
     do_request: Callable[[], httpx.Response],
     host: str,
@@ -627,8 +647,11 @@ def _request_with_retry(
         per-host floor);
       * retries on HTTP 429, HTTP 5xx, and connection/timeout errors;
       * on 429 honours `Retry-After` (seconds or HTTP-date) when present,
-        otherwise uses exponential backoff with jitter;
-      * caps the number of attempts at MAX_RETRIES and any single sleep at
+        otherwise uses exponential backoff with jitter. If the service asks
+        for a longer wait than MAX_BACKOFF, the request isn't tried again,
+        since any retry would come earlier than it allows;
+      * caps the number of attempts at MAX_RETRIES (S2_MAX_RETRIES for the
+        refusals of Semantic Scholar with a key) and any single sleep at
         MAX_BACKOFF. That bounds the retrying, not the call's duration: each
         attempt is limited only by the client's timeouts, which apply to
         each HTTP operation (connecting, and each read or write), not to an
@@ -644,7 +667,7 @@ def _request_with_retry(
     last_exc: httpx.HTTPError | None = None
     last_resp: httpx.Response | None = None
 
-    for attempt in range(MAX_RETRIES):
+    for attempt in range(max(MAX_RETRIES, S2_MAX_RETRIES)):
         _pace_host(host)
         try:
             resp = do_request()
@@ -673,27 +696,45 @@ def _request_with_retry(
             return resp
 
         # Transient HTTP status (429 or 5xx).
-        if attempt >= MAX_RETRIES - 1:
+        allowed = _attempts_allowed(host, resp.status_code)
+        if attempt >= allowed - 1:
             # Out of attempts: hand the response back so the caller's
             # existing non-200 branch logs and returns None / a marker.
+            log.warning(
+                "%s: HTTP %d; giving up after %d attempts.", source, resp.status_code, attempt + 1
+            )
             return resp
 
         if resp.status_code == 429:
+            refused_by_s2 = _is_s2_refusal(host, resp.status_code)
+            floor = _backoff_delay(
+                min(attempt, S2_LONGEST_BACKOFF_ATTEMPT) if refused_by_s2 else attempt
+            )
             retry_after = _parse_retry_after(resp.headers.get("Retry-After", ""))
+            if retry_after is not None and retry_after > MAX_BACKOFF:
+                log.warning(
+                    "%s: rate limited (429), and asked to wait %.0fs, longer than the %.0fs "
+                    "allowed; giving up after %d attempts.",
+                    source,
+                    retry_after,
+                    MAX_BACKOFF,
+                    attempt + 1,
+                )
+                return resp
             if retry_after is not None:
                 # Respect the server's hint, but never below the backoff
                 # floor for this attempt and never above the global cap.
-                delay = min(MAX_BACKOFF, max(retry_after, _backoff_delay(attempt)))
+                delay = min(MAX_BACKOFF, max(retry_after, floor))
                 hint = f"Retry-After={retry_after:.1f}s"
             else:
-                delay = _backoff_delay(attempt)
+                delay = floor
                 hint = "no Retry-After"
             log.warning(
                 "%s: rate limited (429, %s); retry %d/%d in %.1fs.",
                 source,
                 hint,
                 attempt + 1,
-                MAX_RETRIES - 1,
+                allowed - 1,
                 delay,
             )
         else:
@@ -755,16 +796,14 @@ def _safe_get(
             source=source,
         )
         if resp.status_code == 429:
-            # Retries exhausted while still rate-limited. Preserve the
+            # Still rate-limited; the line above says why it ended. Preserve the
             # explicit WARN so silent rate-limit pressure stays visible,
             # and the caller still cannot distinguish this from a 404 —
             # the same contract as before.
             log.warning(
-                "[lit-search] WARN: %s still rate-limited after %d "
-                "attempts (HTTP 429); returning None — caller cannot "
-                "distinguish this from 404. URL: %s",
+                "[lit-search] WARN: %s still rate-limited (HTTP 429); returning None — "
+                "caller cannot distinguish this from 404. URL: %s",
                 source,
-                MAX_RETRIES,
                 url,
             )
             return None
