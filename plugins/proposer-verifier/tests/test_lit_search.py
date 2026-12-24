@@ -393,6 +393,90 @@ class TestMetadataCitationCounts:
         assert self._counts(CROSSREF_WORK, None, uncited)[1] == {"crossref": 37, "openalex": 0}
 
 
+class TestMetadataIsOfThePaperAskedFor:
+    """
+    Another paper's record is no evidence about this one.
+
+    `metadata` took whatever each source answered. If Semantic Scholar gave the record of
+    another DOI, its count stood in `citation_counts`, and a claim of it passed.
+    """
+
+    DOI = "10.1371/journal.pcbi.1009041"
+
+    def _metadata(self, *answers, doi: str = DOI) -> dict:
+        """Run `cmd_metadata` on CrossRef's, Semantic Scholar's, and OpenAlex's answers."""
+        with patch.object(lit_search, "_safe_get", side_effect=answers):
+            return lit_search.cmd_metadata(doi, MagicMock())
+
+    @pytest.mark.parametrize("at", [0, 1, 2], ids=["crossref", "s2", "openalex"])
+    def test_a_record_of_another_doi_is_left_out(self, at, caplog):
+        other = "10.9999/another"
+        answers = [CROSSREF_WORK, S2_PAPER, OPENALEX_WORK]
+        answers[at] = [
+            {"message": {**CROSSREF_WORK["message"], "DOI": other, "is-referenced-by-count": 900}},
+            {**S2_PAPER, "externalIds": {"DOI": other}, "citationCount": 900},
+            {**OPENALEX_WORK, "doi": f"https://doi.org/{other}", "cited_by_count": 900},
+        ][at]
+        record = self._metadata(*answers)
+        name = ["crossref", "s2", "openalex"][at]
+        assert name not in record["sources"] and name not in record["citation_counts"]
+        assert 900 not in record["citation_counts"].values()
+        assert record["doi"].lower() == self.DOI
+        assert f"{name} answered with the record of another paper ({other})" in caplog.text
+
+    def test_the_same_doi_in_another_form_is_the_same_paper(self, caplog):
+        shouted = {**S2_PAPER, "externalIds": {"DOI": self.DOI.upper()}}
+        for asked in (self.DOI, f"https://doi.org/{self.DOI}", f"doi:{self.DOI.upper()}"):
+            record = self._metadata(CROSSREF_WORK, shouted, OPENALEX_WORK, doi=asked)
+            assert record["sources"] == ["crossref", "s2", "openalex"], asked
+        assert "another paper" not in caplog.text
+
+    @pytest.mark.parametrize("ids", [None, {}, {"DOI": None}, {"DOI": " "}, {"CorpusId": 5}])
+    def test_a_record_that_names_no_doi_is_taken(self, ids):
+        record = self._metadata(CROSSREF_WORK, {**S2_PAPER, "externalIds": ids}, None)
+        assert record["sources"] == ["crossref", "s2"]
+
+    @pytest.mark.parametrize(
+        ("asked", "arxiv", "taken"),
+        [
+            ("10.48550/arXiv.2602.06718", "2602.06718", True),
+            ("10.48550/ARXIV.2602.06718v2", "2602.06718", True),
+            ("10.48550/arXiv.2602.06718", "2602.06719", False),
+            ("10.48550/arXiv.2602.06718", None, False),
+            ("10.1234/2602.06718", "2602.06718", False),
+        ],
+    )
+    def test_a_preprint_may_have_its_published_papers_record(self, asked, arxiv, taken):
+        """Semantic Scholar keeps one record for both, under the published DOI."""
+        both = {**S2_PAPER, "externalIds": {"DOI": "10.5555/published", "ArXiv": arxiv}}
+        agency = {"title": "T", "doi": asked}
+        with patch.object(lit_search, "_agency_record", return_value=agency):
+            record = self._metadata(None, both, None, doi=asked)
+        assert ("s2" in record["sources"]) == taken
+
+    def test_with_only_another_papers_records_doi_org_is_asked(self):
+        other = {**S2_PAPER, "externalIds": {"DOI": "10.9999/another"}}
+        agency = {"title": "T", "doi": self.DOI}
+        with patch.object(lit_search, "_agency_record", return_value=agency) as asked:
+            record = self._metadata(None, other, None)
+        assert asked.called and record["citation_counts"] == {}
+
+    @pytest.mark.parametrize("empty", [{"message": None}, {"message": "busy"}, {"message": []}])
+    def test_an_answer_without_a_record_does_not_stop_the_lookup(self, empty):
+        record = self._metadata(empty, {"paperId": None}, {**OPENALEX_WORK})
+        assert record["sources"] == ["openalex"]
+
+    @pytest.mark.parametrize("odd", [True, -1, 12.0, "12", None, [12]], ids=repr)
+    def test_a_count_that_is_no_count_is_no_evidence(self, odd):
+        answers = (
+            {"message": {**CROSSREF_WORK["message"], "is-referenced-by-count": odd}},
+            {**S2_PAPER, "citationCount": odd},
+            {**OPENALEX_WORK, "cited_by_count": odd},
+        )
+        record = self._metadata(*answers)
+        assert record["citation_counts"] == {} and record["citation_count"] is None
+
+
 class TestReferences:
     """Tests for the references (backward chaining) subcommand."""
 

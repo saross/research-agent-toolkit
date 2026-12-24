@@ -1102,11 +1102,50 @@ def _normalise_crossref(raw: dict) -> dict[str, Any]:
         "doi": raw.get("DOI"),
         "openalex_id": None,
         "s2_id": None,
-        "citation_count": raw.get("is-referenced-by-count"),
+        "citation_count": _count(raw.get("is-referenced-by-count")),
         "reference_count": raw.get("references-count"),
         "source": "crossref",
         "abstract": raw.get("abstract"),
     }
+
+
+def _count(value: Any) -> int | None:
+    """Return a citation count if it is one: a whole number, zero or more. Else None."""
+    return value if type(value) is int and value >= 0 else None
+
+
+def _is_of(doi: str, record: dict, arxiv_id: Any = None) -> bool:
+    """
+    Say whether a source's record is of the paper that was asked for.
+
+    A source can answer with another paper's record, whose count and authors
+    would then pass for this one's. Only a record that names another DOI is
+    known to be one. A record that names none is taken as before.
+
+    Semantic Scholar keeps one record for a preprint and its published
+    version, under the published DOI. So for an arXiv DOI, its record is the
+    right one if it names the same arXiv paper.
+
+    Args:
+        doi: The DOI that was asked for.
+        record: The source's record, normalised.
+        arxiv_id: The arXiv identifier that the source gives, if it does.
+    """
+    own = record.get("doi")
+    if not isinstance(own, str) or not own.strip():
+        return True
+    wanted = _bare_doi(doi) or doi
+    if _same_doi(_bare_doi(own) or own, wanted):
+        return True
+    preprint = re.fullmatch(r"10\.48550/arxiv\.(.+?)(v\d+)?", wanted, re.IGNORECASE)
+    if preprint and isinstance(arxiv_id, str) and arxiv_id.lower() == preprint[1].lower():
+        return True
+    log.warning(
+        "metadata: %s answered with the record of another paper (%s), which is left out",
+        record.get("source"),
+        own,
+    )
+    return False
 
 
 def _normalise_s2(raw: dict) -> dict[str, Any]:
@@ -1128,7 +1167,7 @@ def _normalise_s2(raw: dict) -> dict[str, Any]:
         "doi": doi,
         "openalex_id": None,
         "s2_id": raw.get("paperId"),
-        "citation_count": raw.get("citationCount"),
+        "citation_count": _count(raw.get("citationCount")),
         "source": "s2",
         "abstract": raw.get("abstract"),
     }
@@ -1161,7 +1200,7 @@ def _normalise_openalex(raw: dict) -> dict[str, Any]:
         "doi": doi,
         "openalex_id": oa_id,
         "s2_id": None,
-        "citation_count": raw.get("cited_by_count"),
+        "citation_count": _count(raw.get("cited_by_count")),
         "source": "openalex",
         "abstract": _reconstruct_openalex_abstract(raw),
     }
@@ -1594,8 +1633,9 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
 
     Tries CrossRef first, then Semantic Scholar, then OpenAlex, and merges
     their results to produce the most complete record. The sources count
-    citations differently, so `citation_counts` gives each one's own count;
-    `citation_count` is the first that isn't zero. When none of the
+    citations differently, so `citation_counts` gives each one's own count.
+    `citation_count` is the first that isn't zero. A record of another paper
+    is left out (see `_is_of`). When none of the
     three holds a record, a CSL-JSON record is read through doi.org's
     content negotiation (`_agency_record`), with `source` and `sources`
     naming that route as `DOI_CSL_SOURCE`, `record_url` the address that
@@ -1609,8 +1649,10 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
     data = _safe_get(
         client, f"{CROSSREF_BASE}/works/{urllib.parse.quote(doi, safe='')}", "crossref"
     )
-    if data and "message" in data:
-        results.append(_normalise_crossref(data["message"]))
+    if data and isinstance(data.get("message"), dict):
+        record = _normalise_crossref(data["message"])
+        if _is_of(doi, record):
+            results.append(record)
 
     # Semantic Scholar
     s2_fields = (
@@ -1623,13 +1665,14 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
         "s2",
         params={"fields": s2_fields},
     )
-    if data and "paperId" in data:
+    if data and data.get("paperId"):
         record = _normalise_s2(data)
         # Add extra S2 fields
         record["reference_count"] = data.get("referenceCount")
         record["fields_of_study"] = data.get("fieldsOfStudy")
         record["publication_types"] = data.get("publicationTypes")
-        results.append(record)
+        if _is_of(doi, record, (data.get("externalIds") or {}).get("ArXiv")):
+            results.append(record)
 
     # OpenAlex
     data = _safe_get(
@@ -1638,11 +1681,12 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
         "openalex",
         params=_polite(),
     )
-    if data and "id" in data:
+    if data and data.get("id"):
         record = _normalise_openalex(data)
         record["is_oa"] = data.get("open_access", {}).get("is_oa")
         record["oa_url"] = data.get("open_access", {}).get("oa_url")
-        results.append(record)
+        if _is_of(doi, record):
+            results.append(record)
 
     if not results:
         # No index holds the DOI (or none could be read): ask doi.org, which
