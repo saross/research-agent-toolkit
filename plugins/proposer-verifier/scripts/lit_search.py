@@ -282,9 +282,10 @@ MAX_BACKOFF = _env_float("LIT_SEARCH_MAX_BACKOFF", 60.0)  # cap on a single slee
 BACKOFF_JITTER = _env_float("LIT_SEARCH_BACKOFF_JITTER", 0.5)  # +/- fraction
 
 # Semantic Scholar refuses many requests that keep well within a key's limit: 17 of 32 on
-# 24 December 2026, sent 4 seconds or more apart, never with a Retry-After. Four attempts would
-# then give up on 8 papers in 100, and six on 2. So with a key its refusals get more attempts,
-# and shorter waits, of about 8 seconds, so that one lookup seldom waits longer than half a
+# 24 December 2026, sent 4 seconds or more apart, never with a Retry-After. If each were refused
+# by chance alone, four attempts would give up on 8 papers in 100, and six on 2 (refusals can
+# also come together, so this is only a guide). So with a key its refusals get more attempts, and
+# shorter waits, of about 8 seconds, so that one lookup seldom waits longer than half a
 # minute. Without a key there are days when most requests are refused, and more attempts would
 # mostly take longer.
 S2_MAX_RETRIES = _env_int("LIT_SEARCH_S2_MAX_RETRIES", _env_int("LIT_SEARCH_MAX_RETRIES", 6))
@@ -646,7 +647,9 @@ def _request_with_retry(
         per-host floor);
       * retries on HTTP 429, HTTP 5xx, and connection/timeout errors;
       * on 429 honours `Retry-After` (seconds or HTTP-date) when present,
-        otherwise uses exponential backoff with jitter;
+        otherwise uses exponential backoff with jitter. If the service asks
+        for a longer wait than MAX_BACKOFF, the request isn't tried again,
+        since any retry would come earlier than it allows;
       * caps the number of attempts at MAX_RETRIES (S2_MAX_RETRIES for the
         refusals of Semantic Scholar with a key) and any single sleep at
         MAX_BACKOFF. That bounds the retrying, not the call's duration: each
@@ -697,6 +700,9 @@ def _request_with_retry(
         if attempt >= allowed - 1:
             # Out of attempts: hand the response back so the caller's
             # existing non-200 branch logs and returns None / a marker.
+            log.warning(
+                "%s: HTTP %d; giving up after %d attempts.", source, resp.status_code, attempt + 1
+            )
             return resp
 
         if resp.status_code == 429:
@@ -705,6 +711,16 @@ def _request_with_retry(
                 min(attempt, S2_LONGEST_BACKOFF_ATTEMPT) if refused_by_s2 else attempt
             )
             retry_after = _parse_retry_after(resp.headers.get("Retry-After", ""))
+            if retry_after is not None and retry_after > MAX_BACKOFF:
+                log.warning(
+                    "%s: rate limited (429), and asked to wait %.0fs, longer than the %.0fs "
+                    "allowed; giving up after %d attempts.",
+                    source,
+                    retry_after,
+                    MAX_BACKOFF,
+                    attempt + 1,
+                )
+                return resp
             if retry_after is not None:
                 # Respect the server's hint, but never below the backoff
                 # floor for this attempt and never above the global cap.
@@ -780,16 +796,14 @@ def _safe_get(
             source=source,
         )
         if resp.status_code == 429:
-            # Retries exhausted while still rate-limited. Preserve the
+            # Still rate-limited; the line above says why it ended. Preserve the
             # explicit WARN so silent rate-limit pressure stays visible,
             # and the caller still cannot distinguish this from a 404 —
             # the same contract as before.
             log.warning(
-                "[lit-search] WARN: %s still rate-limited after %d "
-                "attempts (HTTP 429); returning None — caller cannot "
-                "distinguish this from 404. URL: %s",
+                "[lit-search] WARN: %s still rate-limited (HTTP 429); returning None — "
+                "caller cannot distinguish this from 404. URL: %s",
                 source,
-                _attempts_allowed(host, resp.status_code),
                 url,
             )
             return None

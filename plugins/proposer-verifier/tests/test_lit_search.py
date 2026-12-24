@@ -6,6 +6,7 @@ using mocked HTTP responses. Does not hit real APIs.
 """
 
 import base64
+import email.utils
 import itertools
 import json
 import os
@@ -2135,13 +2136,13 @@ class TestSemanticScholarRefusals:
 
     def test_the_sixth_ends_it_and_the_log_counts_them(self, no_real_sleep, caplog):
         assert self._get([429] * 7) == (None, 6)
-        assert "still rate-limited after 6 attempts" in caplog.text
+        assert "s2: HTTP 429; giving up after 6 attempts." in caplog.text
         assert "retry 5/5" in caplog.text
 
     def test_without_a_key_there_are_four(self, no_real_sleep, monkeypatch, caplog):
         monkeypatch.setattr(lit_search, "S2_API_KEY", "")
         assert self._get([429] * 7) == (None, 4)
-        assert "still rate-limited after 4 attempts" in caplog.text
+        assert "giving up after 4 attempts" in caplog.text
 
     def test_other_services_get_four_and_longer_waits(self, no_real_sleep, monkeypatch):
         url = f"https://{lit_search.CROSSREF_HOST}/works/x"
@@ -2162,6 +2163,33 @@ class TestSemanticScholarRefusals:
     def test_a_server_error_gets_four_even_after_refusals(self, no_real_sleep):
         assert self._get([503] * 7) == (None, 4)
         assert self._get([429, 429, 429, 429, 503, 200]) == (None, 5)
+
+    def test_the_log_counts_the_requests_that_were_made(self, no_real_sleep, monkeypatch, caplog):
+        """Not the number allowed: a refusal can come when other errors have used it up."""
+        monkeypatch.setattr(lit_search, "S2_MAX_RETRIES", 1)
+        assert self._get([503, 429, 200]) == (None, 2)
+        assert "s2: HTTP 429; giving up after 2 attempts." in caplog.text
+
+    @pytest.mark.parametrize("asked_for", ["59", "60"])
+    def test_a_wait_within_the_limit_is_waited(self, no_real_sleep, asked_for):
+        result = self._get([429, 200], headers={"Retry-After": asked_for})
+        assert result == ({"ok": True}, 2) and no_real_sleep == [float(asked_for)]
+
+    @pytest.mark.parametrize("asked_for", ["61", "58281", "Thu, 24 Dec 2099 12:00:00 GMT"])
+    @pytest.mark.parametrize("source", ["s2", "crossref"])
+    def test_a_longer_wait_than_allowed_ends_it(self, no_real_sleep, caplog, source, asked_for):
+        """Asking again after a minute would be earlier than the service allows."""
+        hosts = {"s2": lit_search.S2_HOST, "crossref": lit_search.CROSSREF_HOST}
+        url = f"https://{hosts[source]}/x"
+        result = self._get([429, 200], url, source, headers={"Retry-After": asked_for})
+        assert result == (None, 1) and no_real_sleep == []
+        assert "longer than the 60s allowed; giving up after 1 attempts" in caplog.text
+
+    def test_a_date_that_is_near_is_waited_for(self, no_real_sleep, monkeypatch):
+        monkeypatch.setattr(lit_search.time, "time", lambda: 1_798_113_600.0)
+        soon = email.utils.formatdate(1_798_113_600 + 45, usegmt=True)
+        result = self._get([429, 200], headers={"Retry-After": soon})
+        assert result == ({"ok": True}, 2) and no_real_sleep == [45.0]
 
     def test_a_longer_wait_that_the_server_asks_for_is_kept(self, no_real_sleep):
         result, asked = self._get([429, 200], headers={"Retry-After": "42"})
