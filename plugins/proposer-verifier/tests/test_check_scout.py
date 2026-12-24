@@ -387,6 +387,41 @@ def test_the_corrected_table_does_what_the_verdicts_say(category: str, old: str,
         assert report_problems(text) == ""
 
 
+TWO_YEARS = "Ash & Birch (2020; online 2019)"
+
+
+@pytest.mark.parametrize(
+    ("status", "corrected", "problem"),
+    [
+        ("pass", TWO_YEARS, ""),
+        ("unverifiable", TWO_YEARS, ""),
+        ("pass", "Ash & Birch (2020; online 1919)", "shows another year"),
+        ("pass", "Ash & Birch (2020)", "shows another year"),
+        ("fail", "Ash & Birch (2020; online 2018)", ""),
+        ("fail", "Ash & Birch (2020)", ""),
+        ("fail", "Ash & Birch (2021; online 2019)", ""),
+        ("fail", TWO_YEARS, "still shows the year that failed"),
+    ],
+)
+def test_a_verdict_on_a_row_with_two_years_covers_both(
+    status: str, corrected: str, problem: str
+) -> None:
+    """A wrong online year has to be correctable, and a right one can't change unseen."""
+    drafted = draft().replace("| Ash & Birch (2020) |", f"| {TWO_YEARS} |", 1)
+    text = report(
+        verdicts=[
+            verdict(of, status if of["claim_id"] == "10.1234-p1-year" else "pass")
+            for of in claims_for(3)
+        ]
+    )
+    first, second = text.split("## Corrected findings table")
+    first = first.replace("| Ash & Birch (2020) |", f"| {TWO_YEARS} |", 1)
+    second = second.replace("| Ash & Birch (2020) |", f"| {corrected} |", 1)
+    text = f"{first}## Corrected findings table{second}"
+    found = "\n".join(check_scout.check_report(text, drafted, claims_for(3))[1])
+    assert (problem in found) if problem else found == ""
+
+
 def test_a_reworded_section_is_mentioned_but_does_not_fail(tmp_path: Path, capsys) -> None:
     text = report().replace("Two.", "Three.")
     status, _ = _run_report(tmp_path, text)

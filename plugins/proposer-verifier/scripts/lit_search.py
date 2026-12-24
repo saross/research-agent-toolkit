@@ -1102,7 +1102,9 @@ def _normalise_crossref(raw: dict) -> dict[str, Any]:
     `year` is the year to cite: that of the printed issue, which goes with the
     volume and pages, or without one the year it went online. Many papers are
     online a year or more before their issue, and other indexes often give
-    that year, so `year_print` and `year_online` give both.
+    that year, so `year_print` and `year_online` give both. An online year
+    that is later than the issue's is left out: it says when a back issue was
+    digitised, and nobody should cite it.
     """
     # Authors: CrossRef uses {given, family} objects for people and a
     # single {name} for an organisation ("World Health Organization",
@@ -1134,7 +1136,7 @@ def _normalise_crossref(raw: dict) -> dict[str, Any]:
         "authors": authors,
         "year": printed or online or issued,
         "year_print": printed,
-        "year_online": online,
+        "year_online": None if printed and online and online > printed else online,
         "doi": raw.get("DOI"),
         "openalex_id": None,
         "s2_id": None,
@@ -1320,11 +1322,11 @@ def _normalise_csl(raw: dict, requested: str) -> dict[str, Any]:
         if name:
             authors.append(name)
 
-    year = None
-    issued = raw.get("issued")
-    parts = issued.get("date-parts") if isinstance(issued, dict) else None
-    if isinstance(parts, list) and parts and isinstance(parts[0], list) and parts[0]:
-        year = _parse_year(parts[0][0])
+    # CrossRef's own CSL-JSON has the same three dates as its API. Other registries give
+    # `issued` alone.
+    printed, online, issued = (
+        _crossref_date(raw, field)[0] for field in ("published-print", "published-online", "issued")
+    )
 
     # The record's own DOI, kept apart from the DOI asked for, so that a
     # value the helper supplied is never mistaken for one the record gave.
@@ -1339,9 +1341,9 @@ def _normalise_csl(raw: dict, requested: str) -> dict[str, Any]:
     return {
         "title": title,
         "authors": authors,
-        "year": year,
-        "year_print": None,
-        "year_online": None,
+        "year": printed or online or issued,
+        "year_print": printed,
+        "year_online": None if printed and online and online > printed else online,
         "doi": record_doi,
         "requested_doi": requested,
         "doi_check": doi_check,
@@ -1391,6 +1393,19 @@ def _largest_count(*records: dict) -> int | None:
     return max((count for count in counts if type(count) is int), default=None)
 
 
+def _year_to_cite(*records: dict) -> int | None:
+    """
+    Return the year of the printed issue if any record gives it, else the online year.
+
+    Without either, it is the earliest that any record gives, so that the
+    answer doesn't depend on the order of the records.
+    """
+    for field in ("year_print", "year_online"):
+        if known := [record[field] for record in records if record.get(field)]:
+            return known[0]
+    return min((record["year"] for record in records if record.get("year")), default=None)
+
+
 def _merge_paper_records(base: dict, extra: dict) -> dict:
     """
     Merge two paper records sharing a DOI, filling gaps in `base` from
@@ -1420,7 +1435,7 @@ def _merge_paper_records(base: dict, extra: dict) -> dict:
         if value and not merged.get(key):
             merged[key] = value
     merged["citation_count"] = _largest_count(base, extra)
-    merged["year"] = merged.get("year_print") or merged.get("year")
+    merged["year"] = _year_to_cite(base, extra)
 
     # Track all contributing sources. Promote `source` to `sources` list.
     sources: list[str] = []
@@ -1655,8 +1670,8 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
     before the others'). It can still change when a source doesn't answer,
     so `sources_unanswered` names those that didn't: a count that was right
     may be missing because of one of them. The sources can differ on the year
-    too. `year` is that of the printed issue if CrossRef gives it, else the
-    first source's that has one; `year_print` and `year_online` are
+    too. `year` is that of the printed issue if CrossRef gives it (see
+    `_year_to_cite`); `year_print` and `year_online` are
     CrossRef's (see `_normalise_crossref`), and `year_by_source` gives each
     source's own. When
     none of the three holds a record, a CSL-JSON record is read through
@@ -1679,6 +1694,8 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
     )
     if data and "message" in data:
         results.append(_normalise_crossref(data["message"]))
+    elif data is not None:
+        unanswered.append("crossref")  # an answer without a record says nothing of the paper
 
     # Semantic Scholar
     s2_fields = (
@@ -1699,6 +1716,8 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
         record["fields_of_study"] = data.get("fieldsOfStudy")
         record["publication_types"] = data.get("publicationTypes")
         results.append(record)
+    elif data is not None:
+        unanswered.append("s2")  # such as {"message": "Too Many Requests"}
 
     # OpenAlex
     data = _safe_get(
@@ -1713,6 +1732,8 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
         record["is_oa"] = data.get("open_access", {}).get("is_oa")
         record["oa_url"] = data.get("open_access", {}).get("oa_url")
         results.append(record)
+    elif data is not None:
+        unanswered.append("openalex")
 
     if not results:
         # No index holds the DOI (or none could be read): ask doi.org, which
@@ -1736,6 +1757,7 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
         for key, value in extra.items():
             if value and not merged.get(key):
                 merged[key] = value
+    merged["year"] = _year_to_cite(*results)
     merged["sources"] = [r["source"] for r in results]
     merged["sources_unanswered"] = unanswered
     merged["citation_counts"] = {
@@ -2372,7 +2394,7 @@ def cmd_bibtex(
     #: suffixed rather than silently shadowing an earlier entry.
     seen_keys: set[str] = set()
     missing: list[str] = []
-    issues = _issue_dates(dois, client)
+    issues, unchecked = _issue_dates(dois, client)
     redated = 0
 
     for doi in dois:
@@ -2380,7 +2402,9 @@ def cmd_bibtex(
         # produced only when a source returned a complete bibliographic record.
         record, reasons = _fetch_bibtex_record(doi, client, bibtex_headers)
         if record is not None:
-            dated = _with_issue_date(record, *issues.get(_doi_key(doi), (None, None, None)))
+            dated = _with_issue_date(
+                record, *issues.get(_doi_key(_bare_doi(doi) or doi), (None, None, None))
+            )
             redated += dated != record
             entries.append(_dedupe_bibtex_key(dated, seen_keys))
             log.info("bibtex: generated entry for %s", doi)
@@ -2390,7 +2414,17 @@ def cmd_bibtex(
         entries.append(f"% FAILED: {doi} ({why})\n")
         missing.append(doi)
 
-    # Always said, at warning level so it shows whatever the log level: the
+    if redated:
+        log.warning("bibtex: %d entries were given the year of their printed issue", redated)
+    if unchecked:
+        log.warning("bibtex: the years of %d entries were not checked", len(unchecked))
+        entries.insert(
+            0,
+            "% NOT CHECKED: CrossRef didn't say when the issues of these papers were printed, so "
+            f"an entry may give the year that the paper went online: {', '.join(unchecked)}",
+        )
+
+    # Always said, and said last, at warning level so it shows whatever the log level: the
     # exit status is 0 even when entries are missing.
     made = len(dois) - len(missing)
     if missing:
@@ -2402,8 +2436,6 @@ def cmd_bibtex(
         )
     else:
         log.warning("bibtex: %d of %d DOIs produced an entry", made, len(dois))
-    if redated:
-        log.warning("bibtex: %d entries were given the year of their printed issue", redated)
 
     return "\n\n".join(entries) + "\n"
 
@@ -2442,7 +2474,7 @@ _DATES_AT_ONCE = 40
 
 def _issue_dates(
     dois: list[str], client: httpx.Client
-) -> dict[str, tuple[int, int | None, int | None]]:
+) -> tuple[dict[str, tuple[int, int | None, int | None]], list[str]]:
     """
     Ask CrossRef when the issues of some papers were printed.
 
@@ -2451,33 +2483,37 @@ def _issue_dates(
         client: The HTTP client.
 
     Returns:
-        For each paper with a print date, by `_doi_key`: the year and month of
-        its issue, and the year it went online. The month and the online year
-        may be None. Papers that CrossRef gives no print date are left out:
-        journals that are only online, preprints, and other registries' DOIs.
-        If CrossRef can't be asked, a warning says that the years are unchecked.
+        Two things. First, for each paper with a print date, by `_doi_key`: the
+        year and month of its issue, and the year it went online. The month and
+        the online year may be None. Papers that CrossRef gives no print date
+        are left out: journals that are only online, preprints, and other
+        registries' DOIs. Second, the DOIs that CrossRef gave no answer about.
     """
     found: dict[str, tuple[int, int | None, int | None]] = {}
     # A comma separates filters, so a DOI with one in it can't be asked about this way.
     askable = [doi for doi in dois if "," not in doi]
+    unchecked = [doi for doi in dois if "," in doi]
     for start in range(0, len(askable), _DATES_AT_ONCE):
         some = askable[start : start + _DATES_AT_ONCE]
         params = {
-            "filter": ",".join(f"doi:{doi}" for doi in some),
+            "filter": ",".join(f"doi:{_bare_doi(doi) or doi}" for doi in some),
             "select": "DOI,published-print,published-online",
             "rows": len(some),
         }
         data = _safe_get(client, f"{CROSSREF_BASE}/works", "crossref", params=params)
         message = data.get("message") if data else None
-        if not isinstance(message, dict):
-            log.warning("bibtex: the years of %d entries were not checked", len(some))
+        items = message.get("items") if isinstance(message, dict) else None
+        if not isinstance(items, list):
+            unchecked += some
             continue
-        for item in message.get("items") or []:
+        for item in items:
+            doi = item.get("DOI") if isinstance(item, dict) else None
+            if not isinstance(doi, str):
+                continue
             year, month = _crossref_date(item, "published-print")
-            if year and item.get("DOI"):
-                online = _crossref_date(item, "published-online")[0]
-                found[_doi_key(item["DOI"])] = (year, month, online)
-    return found
+            if year:
+                found[_doi_key(doi)] = (year, month, _crossref_date(item, "published-online")[0])
+    return found, unchecked
 
 
 def _with_issue_date(record: str, year: int | None, month: int | None, online: int | None) -> str:

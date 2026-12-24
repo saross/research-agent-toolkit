@@ -241,7 +241,9 @@ produced no entry. Its
 last line on standard error says how many did ("N of M DOIs produced an
 entry") and names the rest. Give that count with the file's path, and
 list the DOIs with no entry: a file that is short of the table must not
-be presented as complete. If the helper itself fails, add a brief note to
+be presented as complete. If a line above that one says that years were not
+checked, pass it on: those entries may give the year that a paper went
+online. If the helper itself fails, add a brief note to
 the output ("BibTeX generation failed: [reason]"), but still return the
 verified report.
 

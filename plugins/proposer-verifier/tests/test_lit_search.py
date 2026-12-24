@@ -467,6 +467,19 @@ class TestYears:
         )
         assert (record["year"], record["year_print"], record["year_online"]) == (2025, 2025, 2024)
 
+    def test_the_year_that_a_back_issue_was_digitised_is_left_out(self):
+        """Printed in 1998 and put online in 2010: nobody should cite it as 2010."""
+        record = self._record(
+            published_print=[[1998, 6]], published_online=[[2010, 1]], issued=[[1998, 6]]
+        )
+        assert (record["year"], record["year_print"], record["year_online"]) == (1998, 1998, None)
+
+    def test_a_record_through_doi_org_has_both_years_too(self):
+        dates = {"published-print": [[2022, 2]], "published-online": [[2020, 12]]}
+        raw = {"title": "T", **{k: {"date-parts": v} for k, v in dates.items()}}
+        record = lit_search._normalise_csl(raw, "10.1234/x")
+        assert (record["year"], record["year_print"], record["year_online"]) == (2022, 2022, 2020)
+
     def test_a_journal_that_is_only_online_has_the_one_year(self):
         record = self._record(published_online=[[2022, 5]], issued=[[2022, 5]])
         assert (record["year"], record["year_print"], record["year_online"]) == (2022, None, 2022)
@@ -518,6 +531,21 @@ class TestYears:
             merged = lit_search._deduplicate(list(order))[0]
             assert (merged["year"], merged["year_online"]) == (2025, 2024)
 
+    def test_metadata_uses_the_same_rule_as_the_merged_records(self):
+        record = self._metadata(None, {**S2_PAPER, "year": 2024}, {**OPENALEX_WORK})
+        assert record["year"] == min(2024, OPENALEX_WORK["publication_year"]) == 2021
+
+    def test_without_an_issue_the_order_of_the_records_does_not_matter(self):
+        online = {"doi": "10.1234/x", "year": 2025, "year_online": 2025, "source": "crossref"}
+        records = [
+            {"doi": "10.1234/x", "year": year, "source": source}
+            for year, source in ((2024, "s2"), (2026, "openalex"))
+        ]
+        for order in itertools.permutations(records):
+            assert lit_search._deduplicate(list(order))[0]["year"] == 2024
+        for order in itertools.permutations([*records, online]):
+            assert lit_search._deduplicate(list(order))[0]["year"] == 2025
+
     def test_a_source_without_a_year_is_left_out(self):
         undated = {**OPENALEX_WORK, "publication_year": None}
         assert self._metadata(None, S2_PAPER, undated)["year_by_source"] == {"s2": 2021}
@@ -566,6 +594,34 @@ class TestSourcesUnanswered:
     def test_having_no_such_paper_is_an_answer(self):
         record = self._metadata({lit_search._host_of(lit_search.S2_BASE): 404})
         assert record["sources_unanswered"] == []
+
+    def test_every_source_can_be_the_silent_one(self):
+        hosts = {
+            "crossref": lit_search.CROSSREF_HOST,
+            "s2": lit_search._host_of(lit_search.S2_BASE),
+            "openalex": lit_search._host_of(lit_search.OPENALEX_BASE),
+        }
+        for name, host in hosts.items():
+            assert self._metadata({host: 503})["sources_unanswered"] == [name]
+
+    @pytest.mark.parametrize("body", [{}, {"error": "busy"}])
+    @pytest.mark.parametrize(("at", "name"), [(0, "crossref"), (1, "s2"), (2, "openalex")])
+    def test_an_answer_without_a_record_is_no_answer(self, body, at, name):
+        """HTTP 200 and an apology says nothing about the paper."""
+        answers = [CROSSREF_WORK, S2_PAPER, OPENALEX_WORK]
+        answers[at] = body
+        with patch.object(lit_search, "_safe_get", side_effect=answers):
+            record = lit_search.cmd_metadata("10.1371/journal.pcbi.1009041", MagicMock())
+        assert record["sources_unanswered"] == [name]
+
+    @pytest.mark.parametrize("answer", [b"<html>busy</html>", b"[1, 2]", b'"text"'])
+    def test_something_that_is_no_json_object_is_no_answer(self, answer):
+        silent: list[str] = []
+        reply = httpx.MockTransport(lambda request: httpx.Response(200, content=answer))
+        with patch.object(lit_search, "_rate_limit"):
+            client = httpx.Client(transport=reply)
+            assert lit_search._safe_get(client, "https://x.org", "s2", unanswered=silent) is None
+        assert silent == ["s2"]
 
     def test_a_lost_connection_is_no_answer(self):
         def refuse(url, **kwargs):
@@ -1111,7 +1167,7 @@ def no_issue_dates(request, monkeypatch):
     """The BibTeX tests below are about the records. `TestBibtexIssueYear` is about the dates."""
     name = getattr(request.cls, "__name__", "")
     if name.startswith("TestBibtex") and name != "TestBibtexIssueYear":
-        monkeypatch.setattr(lit_search, "_issue_dates", lambda dois, client: {})
+        monkeypatch.setattr(lit_search, "_issue_dates", lambda dois, client: ({}, []))
 
 
 class TestBibtexIssueYear:
@@ -1156,7 +1212,33 @@ class TestBibtexIssueYear:
         assert "@article{Smith_2024," in text  # the key is the registry's
         assert text.startswith("% The year of the printed issue. The registry's entry said 2024")
         assert "1 entries were given the year of their printed issue" in caplog.text
+        assert caplog.messages[-1] == "bibtex: 1 of 1 DOIs produced an entry"  # read as the last
         assert lit_search._bibtex_record(text) is not None
+
+    def test_the_dates_are_found_however_the_doi_is_written(self):
+        for written in ("10.1234/Abc", "https://doi.org/10.1234/aBC"):
+            text, _ = self._bibtex([self._dates([2025, 4], [2024, 10])], dois=[written])
+            assert "year = {2025}" in text, written
+
+    def test_a_back_issue_gets_the_year_it_was_printed(self):
+        text, _ = self._bibtex([self._dates([1998, 6], [2024, 10])])
+        assert "year = {1998}" in text and "month = {June}" in text
+
+    def test_nothing_else_in_the_entry_changes(self):
+        entry = (
+            "@article{Lopez_2024, title={The {DNA} of {\\'e}lites: {$x^2$} & more}, "
+            "author={L{\\'o}pez, J. and {World Health Organization}}, volume={32}, month=oct, "
+            "year={2024}, url={http://dx.doi.org/10.1234/ABC} }"
+        )
+        before, _ = self._bibtex([], entry=entry)
+        after, _ = self._bibtex([self._dates([2025, 4], [2024, 10])], entry=entry)
+        redated = before.replace("{October}", "{April}").replace("year = {2024}", "year = {2025}")
+        assert after.split("\n", 1)[1] == redated and "{DNA}" in after
+
+    def test_an_entry_without_a_year_is_not_given_one(self):
+        entry = "@article{Smith, title={A title}, volume={32}}"
+        text, _ = self._bibtex([self._dates([2025, 4], [2024, 10])], entry=entry)
+        assert "year" not in text and "%" not in text
 
     def test_a_month_that_is_not_known_is_left_out(self):
         text, _ = self._bibtex([self._dates([2025], [2024, 10])])
@@ -1171,10 +1253,29 @@ class TestBibtexIssueYear:
         text, _ = self._bibtex([self._dates(printed, online)])
         assert "year = {2024}" in text and "month = {October}" in text and "%" not in text
 
-    def test_if_the_dates_cannot_be_had_the_entry_stands_and_it_is_said(self, caplog):
-        text, _ = self._bibtex(None)
+    @pytest.mark.parametrize(
+        "items", [None, "none", {"DOI": "10.1234/abc"}], ids=["no-answer", "text", "no-list"]
+    )
+    def test_if_the_dates_cannot_be_had_the_entry_stands_and_it_is_said(self, caplog, items):
+        """In the file as well, since that is what someone cites from."""
+        text, _ = self._bibtex(items)
         assert "year = {2024}" in text
         assert "the years of 1 entries were not checked" in caplog.text
+        assert text.startswith("% NOT CHECKED:") and "10.1234/abc" in text.split("\n")[0]
+        assert caplog.messages[-1] == "bibtex: 1 of 1 DOIs produced an entry"
+
+    def test_odd_items_are_passed_over(self):
+        odd = [None, "x", {}, {"DOI": 5}, {"DOI": None, "published-print": 3}]
+        text, _ = self._bibtex([*odd, self._dates([2025, 4], [2024, 10])])
+        assert "year = {2025}" in text
+
+    def test_one_failed_request_does_not_stop_the_others(self):
+        dois = [f"10.1234/{n}" for n in range(lit_search._DATES_AT_ONCE + 1)]
+        last = {**self._dates([2025, 4], [2024, 10]), "DOI": dois[-1]}
+        answers = [None, {"message": {"items": [last]}}]
+        with patch.object(lit_search, "_safe_get", side_effect=answers):
+            found, unchecked = lit_search._issue_dates(dois, MagicMock())
+        assert found == {dois[-1]: (2025, 4, 2024)} and unchecked == dois[:-1]
 
     def test_many_papers_take_few_requests(self):
         dois = [f"10.1234/{n}" for n in range(lit_search._DATES_AT_ONCE + 5)]
@@ -1183,6 +1284,12 @@ class TestBibtexIssueYear:
         assert [r.url.params["filter"].count("doi:") for r in dates] == [40, 5]
         assert [r.url.params["rows"] for r in dates] == ["40", "5"]  # or most would be left out
         assert not any("a,b" in r.url.params["filter"] for r in dates)  # a comma ends a filter
+        fields = {r.url.params["select"] for r in dates}
+        assert fields == {"DOI,published-print,published-online"}
+
+    def test_a_paper_that_cannot_be_asked_about_is_named(self):
+        text, _ = self._bibtex([], dois=["10.1234/a,b"])
+        assert text.startswith("% NOT CHECKED:") and "10.1234/a,b" in text.split("\n")[0]
 
 
 class TestBibtex:

@@ -197,7 +197,8 @@ def as_shown(category: str, text: object) -> str:
 
     Authors come without the year that follows them, a year on its own, and a
     count without separators. A row may show two years, "(2025; online 2024)";
-    the claim is about the first. No value at all is an empty string.
+    a claim's value is the first, and `online_year` gives the second. No value
+    at all is an empty string.
     """
     value = "" if text is None else plain(text)
     if category in ("authors", "year"):
@@ -209,6 +210,12 @@ def as_shown(category: str, text: object) -> str:
     elif category == "citation_count":
         value = re.sub(r"[,\s]", "", value)
     return "" if value in NO_VALUE else value
+
+
+def online_year(row: Row) -> str:
+    """Return the online year that a row shows beside the year of the issue, or nothing."""
+    second = re.search(r"\(\d{4}[a-z]?; online (\d{4})\)$", row.cells.get(COLUMNS["year"], ""))
+    return second.group(1) if second else ""
 
 
 def cell_doi(text: str) -> str:
@@ -380,7 +387,7 @@ def check_report(text: str, draft: str, claims: list[dict]) -> tuple[list[dict],
         elif not same_value(verdict.get("proposer_value"), claim.get("value")):
             problems.append(f"the verdict for {claim_id} is on another value than the draft's")
         else:
-            problems += check_correction(corrected, verdict)
+            problems += check_correction(drafted, corrected, verdict)
     return verdicts, problems
 
 
@@ -405,12 +412,13 @@ def compare_papers(drafted: list[Row], corrected: list[Row]) -> list[str]:
     return sorted(problems)
 
 
-def check_correction(corrected: list[Row], verdict: dict) -> list[str]:
+def check_correction(drafted: list[Row], corrected: list[Row], verdict: dict) -> list[str]:
     """
     Check that the corrected table does what the verdict says.
 
     A value that passed, or that nobody could check, stays as it was claimed.
     One that failed is no longer shown. A partial match may go either way.
+    Where a row shows two years, the verdict on its year covers both.
     """
     doi, category = key_of(verdict)
     row = next((row for row in corrected if row.doi == doi), None)
@@ -418,6 +426,9 @@ def check_correction(corrected: list[Row], verdict: dict) -> list[str]:
     if row is None or category not in COLUMNS or status == "partial":
         return []
     kept = shows(row, category, verdict.get("proposer_value"))
+    if category == "year":
+        before = next((each for each in drafted if each.doi == doi), row)
+        kept = kept and online_year(row) == online_year(before)
     if status == "fail" and kept:
         return [f"row {row.number} still shows the {category} that failed"]
     if status != "fail" and not kept:

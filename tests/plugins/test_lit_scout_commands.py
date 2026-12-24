@@ -106,14 +106,23 @@ def test_the_agents_keep_working_files_in_the_run_folder(name: str, folder: str)
         ("lit-scout-verifier.md", "**Read no other file of the run,** apart from your own working"),
         ("lit-scout-verifier.md", "not the proposer's in `scout-work`, and nothing from another"),
         ("lit-scout-verifier.md", "matches `year`, `year_print`, or `year_online` exactly"),
-        ("lit-scout-verifier.md", "| Exact match with `year`, `year_print`, or `year_online` |"),
-        ("lit-scout-verifier.md", "| More than one year from all three |"),
+        (
+            "lit-scout-verifier.md",
+            "| Exact match with `year`, `year_print`, or `year_online`. Where",
+        ),
+        ("lit-scout-verifier.md", "Where the row shows two years, both have to be right |"),
+        ("lit-scout-verifier.md", "| More than one year from all three, or a wrong online year"),
+        ("lit-scout-verifier.md", "`sources_unanswered` names `crossref`, the claim is `unverifi"),
         (
             "lit-scout-verifier.md",
             "if `sources_unanswered` names a source and the claim is **above** every count you "
-            "have, the claim is `unverifiable`",
+            "have, and outside the PASS band, the claim is `unverifiable`",
         ),
-        ("lit-scout-verifier.md", "`sources_unanswered` names a source: that is `unverifiable` |"),
+        ("lit-scout-verifier.md", "**Neither this nor PARTIAL** if the claim is above every count"),
+        (
+            "prior-art-scout-verifier.md",
+            "The year may match `year`, `year_print`, or `year_online`",
+        ),
         ("lit-scout.md", "Don't query those three services directly with `curl` or WebFetch"),
         ("lit-scout.md", "`Smith & Jones (2025; online 2024)`"),
         ("lit-scout.md", "The `year` claim's `value` is still `year` alone"),
@@ -122,6 +131,12 @@ def test_the_agents_keep_working_files_in_the_run_folder(name: str, folder: str)
 def test_the_agents_keep_the_rules_that_the_scripts_rely_on(name: str, rule: str) -> None:
     """Only the agents apply these. A slip here makes sound claims fail, or bad ones pass."""
     assert rule in _flat((PLUGIN / "agents" / name).read_text())
+
+
+@pytest.mark.parametrize("name", COMMANDS)
+def test_unchecked_years_in_the_bibliography_are_passed_on(name: str) -> None:
+    """The helper says so once, on standard error, and someone cites from the file."""
+    assert "says that years were not checked" in _flat(_command(name))
 
 
 def test_the_users_library_commands_are_given_ten_minutes() -> None:
