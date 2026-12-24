@@ -2360,8 +2360,8 @@ def cmd_bibtex(
     A registry's entry often pairs the year that a paper went online with the
     volume of an issue printed a year later. Where CrossRef gives a print
     date, the entry gets the issue's year and month, and a comment says so
-    (see `_with_issue_date`). If CrossRef didn't say, a comment at the top of
-    the file names the papers.
+    (see `_with_issue_date`). If CrossRef may hold a paper and its dates
+    couldn't be had, a comment at the top of the file names it.
 
     Returns concatenated BibTeX entries as a single string. A DOI with no
     entry leaves a `% FAILED` comment in its place, naming why each source
@@ -2379,23 +2379,25 @@ def cmd_bibtex(
     #: suffixed rather than silently shadowing an earlier entry.
     seen_keys: set[str] = set()
     missing: list[str] = []
-    issues, unanswered = _issue_dates(dois, client)
+    issues = _issue_dates(dois, client)
     unchecked: list[str] = []
+    disagreeing: list[str] = []
     redated = 0
 
     for doi in dois:
         # One validation drives both the file and the count: a DOI counts as
         # produced only when a source returned a complete bibliographic record.
-        record, reasons = _fetch_bibtex_record(doi, client, bibtex_headers)
+        record, reasons, not_crossrefs = _fetch_bibtex_record(doi, client, bibtex_headers)
         if record is not None:
             key = _doi_key(_bare_doi(doi) or doi)
-            dated = _with_issue_date(record, *issues.get(key, (None, None, None)))
-            redated += dated != record
-            # Without a reason, CrossRef gave the entry itself, so it knows the paper and
-            # should have given its dates. Papers of other registries have no such dates.
-            if doi in unanswered or (key not in issues and not reasons):
+            if key in issues:
+                record, outcome = _with_issue_date(record, *issues[key])
+                redated += outcome == "changed"
+                if outcome == "disagrees":
+                    disagreeing.append(doi)
+            elif not not_crossrefs:
                 unchecked.append(doi)
-            entries.append(_dedupe_bibtex_key(dated, seen_keys))
+            entries.append(_dedupe_bibtex_key(record, seen_keys))
             log.info("bibtex: generated entry for %s", doi)
             continue
         why = "; ".join(reasons) or "no source answered"
@@ -2406,11 +2408,21 @@ def cmd_bibtex(
     if redated:
         log.warning("bibtex: %d entries were given the year of their printed issue", redated)
     if unchecked:
-        log.warning("bibtex: the years of %d entries were not checked", len(unchecked))
+        log.warning(
+            "bibtex: the years of %d entries were not checked: %s",
+            len(unchecked),
+            ", ".join(unchecked),
+        )
         entries.insert(
             0,
             "% NOT CHECKED: CrossRef didn't say when the issues of these papers were printed, so "
             f"an entry may give the year that the paper went online: {', '.join(unchecked)}",
+        )
+    if disagreeing:
+        log.warning(
+            "bibtex: the years of %d entries disagree with their printed issues, and were left: %s",
+            len(disagreeing),
+            ", ".join(disagreeing),
         )
 
     # Always said, and said last, at warning level so it shows whatever the log level: the
@@ -2463,7 +2475,7 @@ _DATES_AT_ONCE = 40
 
 def _issue_dates(
     dois: list[str], client: httpx.Client
-) -> tuple[dict[str, tuple[int | None, int | None, int | None]], list[str]]:
+) -> dict[str, tuple[int | None, int | None, int | None]]:
     """
     Ask CrossRef when the issues of some papers were printed.
 
@@ -2472,68 +2484,83 @@ def _issue_dates(
         client: The HTTP client. One request covers many papers.
 
     Returns:
-        Two things. First, for each paper that CrossRef answered about, by
-        `_doi_key`: the year and month of its issue, and the year it went
-        online, each None if CrossRef doesn't give it. Second, the DOIs that
-        it couldn't be asked about, or gave no answer to.
+        For each paper, by `_doi_key`: the year and month of its issue, and
+        the year it went online, each None if CrossRef gives no such date. A
+        paper is left out if CrossRef couldn't be asked, didn't answer, left
+        it out of its answer, or gave a print date that can't be read.
     """
     found: dict[str, tuple[int | None, int | None, int | None]] = {}
-    names = {doi: _bare_doi(doi) or doi for doi in dois}
+    names = dict.fromkeys(_bare_doi(doi) or doi for doi in dois)
     # A comma separates filters, so a DOI with one in it can't be asked about this way.
-    unanswered = [doi for doi, name in names.items() if "," in name]
-    askable = [doi for doi in names if doi not in unanswered]
+    askable = [name for name in names if "," not in name]
     for start in range(0, len(askable), _DATES_AT_ONCE):
         some = askable[start : start + _DATES_AT_ONCE]
         params = {
-            "filter": ",".join(f"doi:{names[doi]}" for doi in some),
+            "filter": ",".join(f"doi:{name}" for name in some),
             "select": "DOI,published-print,published-online",
             "rows": len(some),
         }
         data = _safe_get(client, f"{CROSSREF_BASE}/works", "crossref", params=params)
         message = data.get("message") if data else None
         items = message.get("items") if isinstance(message, dict) else None
-        if not isinstance(items, list):
-            unanswered += some
-            continue
-        for item in items:
-            if isinstance(item, dict) and isinstance(item.get("DOI"), str):
-                online = _crossref_date(item, "published-online")[0]
-                found[_doi_key(item["DOI"])] = (*_crossref_date(item, "published-print"), online)
-    return found, unanswered
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict) or not isinstance(item.get("DOI"), str):
+                continue
+            year, month = _crossref_date(item, "published-print")
+            if year is None and item.get("published-print") is not None:
+                continue
+            online = _crossref_date(item, "published-online")[0]
+            found[_doi_key(item["DOI"])] = (year, month, online)
+    return found
 
 
-def _with_issue_date(record: str, year: int | None, month: int | None, online: int | None) -> str:
+def _with_issue_date(
+    record: str, year: int | None, month: int | None, online: int | None
+) -> tuple[str, str]:
     """
-    Give a BibTeX record the date of its printed issue, if it has another.
+    Give a BibTeX record the date of its printed issue, if it has the online one.
 
-    Only the year that the paper went online is replaced. Any other year is
-    left alone, since nothing explains it. The citation key stays as the
-    registry made it, so it may hold the earlier year.
+    Only the year that the paper went online is replaced. Nothing explains
+    any other year, so an entry with one is left as it is, with a comment
+    that says so. The citation key stays as the registry made it, so it may
+    hold the earlier year.
 
     Args:
         record: One record, as `_bibtex_record` returns it.
-        year: The year of the issue, or None if it isn't known.
+        year: The year of the issue, or None if it has none.
         month: The month of the issue, or None.
         online: The year that the paper went online, or None.
 
     Returns:
-        The record, with a comment above it if its date was changed.
+        The record, with a comment above it unless it is as it was, and what
+        was done: "kept", "changed", or "disagrees".
     """
-    if year is None or online is None or year == online:
-        return record
     entry = _bibtex_entry(record)
-    if str(entry.get("year", "")).strip() != str(online):
-        return record
-    # `date` says the same as the two others in full, and would contradict them. The month is
-    # the one that it went online.
-    for field in ("date", "month"):
-        entry.pop(field, None)
-    entry["year"] = str(year)
-    if month:
-        entry["month"] = _MONTHS[month - 1]
+    issue = str(year)
+    own_year = str(entry.get("year", "")).strip()
+    # BibLaTeX's `date` gives the year as well, in full or alone.
+    own_date = str(entry.get("date", "")).strip()[:4]
+    stated = {own_year, own_date} - {""}
+    if year is None or stated <= {issue}:
+        return record, "kept"
+    if not stated <= {issue, str(online)}:
+        years = " and ".join(sorted(stated))
+        return (
+            f"% CHECK THE YEAR: this entry says {years}, and CrossRef gives {issue} for the "
+            f"printed issue.\n{record}",
+            "disagrees",
+        )
+    if own_date != issue:
+        entry.pop("date", None)
+    if own_year != issue:
+        entry["year"] = issue
+        entry.pop("month", None)  # the month that it went online
+        if month:
+            entry["month"] = _MONTHS[month - 1]
     return (
         f"% The year of the printed issue. The registry's entry said {online}, "
-        f"when the paper went online.\n{_bibtex_text(entry)}"
+        f"when the paper went online.\n{_bibtex_text(entry)}",
+        "changed",
     )
 
 
@@ -2611,14 +2638,34 @@ def _bibtex_text(entry: dict[str, str]) -> str:
     return bibtexparser.dumps(single, writer).strip()
 
 
+def _other_paper(record: str, doi: str) -> str | None:
+    """
+    Say which other paper a BibTeX record names, or None if it names no other.
+
+    The record's `doi` counts, or without one a doi.org link in its `url`. Any
+    other link says nothing about the DOI. A name that can't be read is no
+    proof that the record is of this paper, so it counts as another.
+    """
+    entry = _bibtex_entry(record)
+    # A backslash is LaTeX's, as in "\\_", and no part of the name.
+    written, url = (entry.get(field, "").replace("\\", "").strip() for field in ("doi", "url"))
+    if not written and _DOI_PREFIX.match(url):
+        written = url
+    if not written:
+        return None
+    named = _bare_doi(written)
+    return None if named and _same_doi(named, _bare_doi(doi) or doi) else written
+
+
 def _fetch_bibtex_record(
     doi: str, client: httpx.Client, headers: dict[str, str]
-) -> tuple[str | None, list[str]]:
+) -> tuple[str | None, list[str], bool]:
     """
     Ask CrossRef, then the DOI resolver, for one DOI's BibTeX record.
 
-    Returns the first accepted record (or None) and, for each source that
-    failed, a short reason. Every kind of failure moves on to the next
+    Returns the first accepted record (or None), for each source that failed
+    a short reason, and whether CrossRef said that it has no such paper, which
+    then belongs to another registry. Every kind of failure moves on to the next
     source (review finding R23, 0.3.1): before, a CrossRef connection error
     that outlasted its retries skipped the resolver altogether. Each source
     keeps its own bounded retries through ``_request_with_retry``.
@@ -2637,6 +2684,7 @@ def _fetch_bibtex_record(
         ("doi.org", resolver, "doi.org", resolver_headers, True),
     )
     reasons: list[str] = []
+    not_crossrefs = False
     for label, url, source, leg_headers, follow in sources:
         try:
             if follow:
@@ -2654,6 +2702,7 @@ def _fetch_bibtex_record(
             continue
         if resp.status_code != 200:
             reasons.append(f"{label}: HTTP {resp.status_code}")
+            not_crossrefs |= source == "crossref" and resp.status_code == 404
             continue
         text = resp.text or ""
         record = _bibtex_record(text)
@@ -2663,13 +2712,12 @@ def _fetch_bibtex_record(
                 + ("empty response" if not text.strip() else "no complete BibTeX record")
             )
             continue
-        # A backslash is LaTeX's, as in "\\_", and no part of the name.
-        named = _bare_doi(_bibtex_entry(record).get("doi", "").replace("\\", ""))
-        if named and not _same_doi(named, _bare_doi(doi) or doi):
-            reasons.append(f"{label}: the record of another paper ({named})")
+        other = _other_paper(record, doi)
+        if other is not None:
+            reasons.append(f"{label}: the record of another paper ({other})")
             continue
-        return record, reasons
-    return None, reasons
+        return record, reasons, not_crossrefs
+    return None, reasons, not_crossrefs
 
 
 def _dedupe_bibtex_key(entry: str, seen: set[str]) -> str:

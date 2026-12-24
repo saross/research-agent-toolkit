@@ -108,7 +108,10 @@ def test_the_agents_keep_their_working_files_in_the_run(name: str, folder: str) 
         ("lit-scout-verifier.md", "**Read no other file of the run,** apart from your own working"),
         ("lit-scout-verifier.md", "not the proposer's in `scout-work`, and nothing from another"),
         ("lit-scout-verifier.md", "**Year:** matches `year` exactly, or `year_online`."),
-        ("lit-scout-verifier.md", "| Exact match with `year`, or with `year_online` | Within one"),
+        (
+            "lit-scout-verifier.md",
+            "| Exact match with `year`, or with `year_online` | Within one year of `year` | Any",
+        ),
         ("lit-scout.md", "Don't query those three services directly with `curl` or WebFetch"),
         ("lit-scout.md", "The year is `year`: that of the printed issue"),
         ("lit-scout.md", "`year_online` then gives. Leave that one out of the table."),
@@ -120,9 +123,10 @@ def test_the_agents_keep_the_rules_that_the_scripts_rely_on(name: str, rule: str
 
 
 @pytest.mark.parametrize("name", COMMANDS)
-def test_unchecked_years_in_the_bibliography_are_passed_on(name: str) -> None:
+def test_doubtful_years_in_the_bibliography_are_passed_on(name: str) -> None:
     """The helper says so once, on standard error, and someone cites from the file."""
-    assert "says that years were not checked" in _flat(_command(name))
+    rule = "says that years were not checked, or that they disagree with the printed issues"
+    assert rule in _flat(_command(name))
 
 
 def test_the_users_library_commands_are_given_ten_minutes() -> None:

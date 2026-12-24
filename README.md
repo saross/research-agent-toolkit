@@ -183,7 +183,8 @@ Many papers are online a year or more before their issue is printed. The scout g
 the issue, which goes with the volume and pages, and the verifier accepts the online year too.
 Registries often put the online year in their BibTeX beside the issue's volume, so the scout
 corrects the year and month there, with a comment above each entry that it changed. If your style
-wants the online year, it is in that comment. A journal that is only online has just the one year.
+wants the online year, it is in that comment. A comment also marks any entry whose year couldn't be
+checked or agrees with neither date. A journal that is only online has just the one year.
 
 ### Where the literature scout keeps its files
 

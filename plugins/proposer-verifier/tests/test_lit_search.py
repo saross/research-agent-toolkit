@@ -1165,7 +1165,7 @@ def _no_issue_dates(request, monkeypatch):
 
     def nothing_to_say(dois, client):
         keys = [lit_search._doi_key(lit_search._bare_doi(doi) or doi) for doi in dois]
-        return dict.fromkeys(keys, (None, None, None)), []
+        return dict.fromkeys(keys, (None, None, None))
 
     name = getattr(request.cls, "__name__", "")
     if name.startswith("TestBibtex") and name != "TestBibtexIssueYear":
@@ -1248,12 +1248,33 @@ class TestBibtexIssueYear:
 
     @pytest.mark.parametrize(
         ("printed", "online"),
-        [([2024, 12], [2024, 10]), (None, [2024, 10]), ([2025, 4], None), ([2026, 1], [2025, 3])],
-        ids=["same-year", "only-online", "only-print", "another-year-in-the-entry"],
+        [([2024, 12], [2024, 10]), ([2024, 12], [2023, 10]), (None, [2024, 10]), (None, None)],
+        ids=["same-year", "already-the-issue's", "only-online", "neither"],
     )
-    def test_any_other_entry_is_left_as_it_was(self, printed, online):
+    def test_an_entry_that_needs_nothing_is_left_as_it_was(self, caplog, printed, online):
         text, _ = self._bibtex([self._dates(printed, online)])
         assert "year = {2024}" in text and "month = {October}" in text and "%" not in text
+        assert caplog.messages == ["bibtex: 1 of 1 DOIs produced an entry"]
+
+    @pytest.mark.parametrize(
+        ("printed", "online", "entry"),
+        [
+            ([2025, 4], None, ENTRY),
+            ([2025, 4], [2023, 3], ENTRY),
+            ([2025, 4], [2024, 10], ENTRY.replace("month=oct", "date={2022-01-05}")),
+            ([2025, 4], ["n.d."], ENTRY),
+        ],
+        ids=["only-print", "neither-year", "a-third-date", "online-date-unreadable"],
+    )
+    def test_a_year_that_nothing_explains_is_kept_and_said(self, caplog, printed, online, entry):
+        """Only a person can say which is right, and nobody looks at what isn't marked."""
+        text, _ = self._bibtex([self._dates(printed, online)], entry=entry)
+        assert text.startswith("% CHECK THE YEAR: this entry says 202")
+        assert "CrossRef gives 2025 for the printed issue" in text.split("\n")[0]
+        assert "year = {2024}" in text and "NOT CHECKED" not in text
+        assert "the years of 1 entries disagree with their printed issues" in caplog.text
+        assert caplog.messages[-2].endswith(": 10.1234/abc")
+        assert caplog.messages[-1] == "bibtex: 1 of 1 DOIs produced an entry"
 
     @pytest.mark.parametrize(
         "items", [None, "none", {"DOI": "10.1234/abc"}], ids=["no-answer", "text", "no-list"]
@@ -1262,7 +1283,7 @@ class TestBibtexIssueYear:
         """In the file as well, since that is what someone cites from."""
         text, _ = self._bibtex(items)
         assert "year = {2024}" in text
-        assert "the years of 1 entries were not checked" in caplog.text
+        assert "the years of 1 entries were not checked: 10.1234/abc" in caplog.text
         assert text.startswith("% NOT CHECKED:") and "10.1234/abc" in text.split("\n")[0]
         assert caplog.messages[-1] == "bibtex: 1 of 1 DOIs produced an entry"
 
@@ -1276,13 +1297,36 @@ class TestBibtexIssueYear:
         last = {**self._dates([2025, 4], [2024, 10]), "DOI": dois[-1]}
         answers = [None, {"message": {"items": [last]}}]
         with patch.object(lit_search, "_safe_get", side_effect=answers):
-            found, unchecked = lit_search._issue_dates(dois, MagicMock())
-        assert found == {dois[-1]: (2025, 4, 2024)} and unchecked == dois[:-1]
+            assert lit_search._issue_dates(dois, MagicMock()) == {dois[-1]: (2025, 4, 2024)}
+
+    @pytest.mark.parametrize("printed", [["n.d."], [20254], [None]], ids=str)
+    def test_a_print_date_that_cannot_be_read_is_not_taken_for_none(self, printed):
+        """The paper has an issue then, whose year may not be the entry's."""
+        text, _ = self._bibtex([self._dates(printed, [2024, 10])])
+        assert text.startswith("% NOT CHECKED:") and "year = {2024}" in text
 
     def test_a_full_date_goes_too_since_it_would_contradict_the_year(self):
         entry = self.ENTRY.replace("month=oct", "date={2024-10-03}")
         text, _ = self._bibtex([self._dates([2025, 4], [2024, 10])], entry=entry)
         assert "2024-10-03" not in text and "year = {2025}" in text and "{April}" in text
+
+    def test_a_full_date_that_is_the_issues_is_kept(self):
+        """It may give the day, which CrossRef's print date often lacks."""
+        entry = self.ENTRY.replace("month=oct", "date={2025-04-17}")
+        text, _ = self._bibtex([self._dates([2025, 4], [2024, 10])], entry=entry)
+        assert "date = {2025-04-17}" in text and "year = {2025}" in text
+        assert text.startswith("% The year of the printed issue.")
+
+    @pytest.mark.parametrize("alone", ["date={2024-10-03}", "date={2024}"])
+    def test_an_entry_with_only_a_date_gets_the_issues_year(self, alone):
+        entry = f"@article{{Smith_2024, title={{A title}}, {alone}}}"
+        text, _ = self._bibtex([self._dates([2025, 4], [2024, 10])], entry=entry)
+        assert "date =" not in text and "year = {2025}" in text and "{April}" in text
+
+    def test_the_month_of_an_issue_is_kept_if_only_the_date_was_wrong(self):
+        entry = self.ENTRY.replace("year={2024}", "year={2025}, date={2024-10-03}")
+        text, _ = self._bibtex([self._dates([2025], [2024, 10])], entry=entry)
+        assert "date =" not in text and "year = {2025}" in text and "{October}" in text
 
     def test_a_paper_that_the_answer_leaves_out_is_named(self, caplog):
         """CrossRef gave its entry, so it knows the paper and should have given its dates."""
@@ -1290,34 +1334,35 @@ class TestBibtexIssueYear:
         assert text.startswith("% NOT CHECKED:") and "10.1234/abc" in text.split("\n")[0]
         assert "the years of 1 entries were not checked" in caplog.text
 
-    def test_an_entry_from_doi_org_is_named_if_crossref_was_down(self):
-        """Nobody knows then whether its year is the issue's."""
-
-        def answer(request: httpx.Request) -> httpx.Response:
-            down = request.url.host == lit_search.CROSSREF_HOST
-            return httpx.Response(503) if down else httpx.Response(200, text=self.ENTRY)
-
-        client = httpx.Client(transport=httpx.MockTransport(answer))
-        with patch.object(lit_search, "_rate_limit"), patch("time.sleep"):
-            text = lit_search.cmd_bibtex(["10.1234/abc"], client)
-        assert "@article{Smith_2024," in text
-        assert text.startswith("% NOT CHECKED:") and "10.1234/abc" in text.split("\n")[0]
-
-    def test_a_paper_of_another_registry_is_not_named(self, caplog):
-        """CrossRef has no dates for it, and its entry has no issue to be wrong about."""
+    @pytest.mark.parametrize("dates", [200, 503])
+    @pytest.mark.parametrize(
+        ("status", "body", "named"),
+        [
+            (404, "", False),
+            (503, "", True),
+            (200, "no record", True),
+            (200, "@misc{Other, title={T}, year={2020}, doi={10.9999/x}}", True),
+        ],
+        ids=["not-crossrefs", "server-error", "no-record", "another-papers"],
+    )
+    def test_an_entry_from_doi_org_is_named_unless_it_is_not_crossrefs(
+        self, caplog, dates, status, body, named
+    ):
+        """Only CrossRef's word that it has no such paper shows that it has no issue there."""
 
         def answer(request: httpx.Request) -> httpx.Response:
             if request.url.path == "/works":
-                return httpx.Response(200, json={"message": {"items": []}})
+                return httpx.Response(dates, json={"message": {"items": []}})
             if request.url.host == lit_search.CROSSREF_HOST:
-                return httpx.Response(404)
+                return httpx.Response(status, text=body)
             return httpx.Response(200, text="@misc{Data_2024, title={A dataset}, year={2024}}")
 
         client = httpx.Client(transport=httpx.MockTransport(answer))
-        with patch.object(lit_search, "_rate_limit"):
+        with patch.object(lit_search, "_rate_limit"), patch("time.sleep"):
             text = lit_search.cmd_bibtex(["10.5281/zenodo.1"], client)
-        assert "Data_2024" in text and "NOT CHECKED" not in text
-        assert "not checked" not in caplog.text
+        assert "@misc{Data_2024," in text and "FAILED" not in text
+        assert text.startswith("% NOT CHECKED:") == named
+        assert ("not checked: 10.5281/zenodo.1" in caplog.text) == named
 
     def test_many_papers_take_few_requests(self):
         dois = [f"10.1234/{n}" for n in range(lit_search._DATES_AT_ONCE + 5)]
@@ -1336,11 +1381,21 @@ class TestBibtexIssueYear:
         assert text.startswith("% NOT CHECKED:") and asked in text.split("\n")[0]
         assert not any(request.url.path == "/works" for request in requests)
 
-    def test_the_entry_of_another_paper_is_not_taken(self):
-        entry = self.ENTRY.replace("10.1234/ABC", "10.9999/another")
+    @pytest.mark.parametrize(
+        ("field", "name"),
+        [
+            ("DOI={10.9999/another}", "10.9999/another"),
+            ("DOI={https://doi.org/10.1234/%FF}", "https://doi.org/10.1234/%FF"),
+            ("url={https://doi.org/10.9999/another}", "https://doi.org/10.9999/another"),
+            ("DOI={10.9999/x}, url={https://doi.org/10.1234/abc}", "10.9999/x"),
+        ],
+        ids=["another", "unreadable", "only-a-link", "the-doi-counts"],
+    )
+    def test_an_entry_that_names_another_paper_is_not_taken(self, field, name):
+        entry = self.ENTRY.replace("DOI={10.1234/ABC}", field)
         text, requests = self._bibtex([self._dates([2025, 4], [2024, 10])], entry=entry)
         assert text.startswith("% FAILED: 10.1234/abc") and "@article" not in text
-        assert text.count("the record of another paper (10.9999/another)") == 2
+        assert text.count(f"the record of another paper ({name})") == 2
         assert [request.url.host for request in requests][-1] == "doi.org"  # asked as well
 
     @pytest.mark.parametrize(
@@ -1355,6 +1410,21 @@ class TestBibtexIssueYear:
         entry = self.ENTRY.replace("10.1234/ABC", written)
         text, _ = self._bibtex([{"DOI": asked}], dois=[asked], entry=entry)
         assert "@article{Smith_2024," in text and "%" not in text
+
+    @pytest.mark.parametrize(
+        "field",
+        [
+            "url={http://dx.doi.org/10.1234/ABC}",
+            "url={https://publisher.example/10.9999/another}",
+            "volume={1}",
+            "DOI={10.1234/ABC}, url={https://doi.org/10.9999/another}",
+        ],
+        ids=["the-same-link", "a-publishers-link", "no-name", "the-doi-counts"],
+    )
+    def test_an_entry_that_names_no_other_paper_is_taken(self, field):
+        entry = self.ENTRY.replace("DOI={10.1234/ABC}", field)
+        text, _ = self._bibtex([self._dates([2024, 12], None)], entry=entry)
+        assert "@article{Smith_2024," in text and "FAILED" not in text
 
 
 class TestBibtex:
