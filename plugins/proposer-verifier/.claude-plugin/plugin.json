@@ -1,7 +1,7 @@
 {
   "name": "proposer-verifier",
   "displayName": "Proposer-verifier",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Proposer and verifier agent pairs for research: literature scouting with citation chaining, prior-art discovery, and dataset profiling, each checked by an independent adversarial verifier.",
   "author": { "name": "Shawn Ross", "url": "https://github.com/saross" },
   "repository": "https://github.com/saross/research-agent-toolkit",
