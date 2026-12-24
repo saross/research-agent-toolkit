@@ -1142,11 +1142,17 @@ def _is_of(asked: str, source: str, named: Any, arxiv_id: Any = None) -> bool:
         own = _bare_doi(named)
         same = own is not None and _same_doi(own, asked)
     else:
-        preprint = re.fullmatch(r"10\.48550/arxiv\.(.+?)(v\d+)?", asked, re.IGNORECASE)
+        prefix, _, wanted = asked.lower().partition("10.48550/arxiv.")
+        preprint = wanted if not prefix else ""
         named = arxiv_id
-        same = not (preprint and isinstance(arxiv_id, str) and arxiv_id.strip()) or (
-            re.sub(r"v\d+$", "", arxiv_id.strip().lower()) == preprint[1].lower()
-        )
+        same = not (preprint and isinstance(arxiv_id, str) and arxiv_id.strip())
+        if not same:
+            # An identifier may name a version. Two that do have to name the same one.
+            ours, theirs = (
+                re.fullmatch(r"(.+?)(v\d+)?", each, re.DOTALL).groups()
+                for each in (preprint, arxiv_id.strip().lower())
+            )
+            same = ours[0] == theirs[0] and (None in (ours[1], theirs[1]) or ours == theirs)
     if not same:
         log.warning(
             "metadata: %s answered with the record of another paper (%s), which is left out",

@@ -456,13 +456,21 @@ class TestMetadataIsOfThePaperAskedFor:
         assert "s2" not in record["sources"] and "s2" not in record["citation_counts"]
 
     @pytest.mark.parametrize(
-        ("arxiv", "taken"),
-        [("2602.06718", True), ("2602.06718v3", True), ("2602.06719", False), (None, True)],
+        ("version", "arxiv", "taken"),
+        [
+            ("", "2602.06718", True),
+            ("", "2602.06718v3", True),
+            ("v2", "2602.06718", True),
+            ("v2", "2602.06718V2", True),
+            ("v2", "2602.06718v3", False),  # authors and dates can differ between versions
+            ("", "2602.06719", False),
+            ("", None, True),
+        ],
     )
-    def test_without_a_doi_the_arxiv_identifier_tells(self, arxiv, taken):
+    def test_without_a_doi_the_arxiv_identifier_tells(self, version, arxiv, taken):
         record = {**S2_PAPER, "externalIds": {"ArXiv": arxiv}}
         with patch.object(lit_search, "_agency_record", return_value={"title": "P"}):
-            for asked in (self.PREPRINT, f"{self.PREPRINT}v2", self.PREPRINT.upper()):
+            for asked in (self.PREPRINT + version, (self.PREPRINT + version).upper()):
                 sources = self._metadata(None, record, None, doi=asked)["sources"]
                 assert ("s2" in sources) == taken, asked
             assert "s2" in self._metadata(None, record, None)["sources"]  # another kind of DOI
