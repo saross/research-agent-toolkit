@@ -155,6 +155,11 @@ def _bare_doi(doi: str) -> str | None:
         return None
 
 
+def _doi_path(doi: str, safe: str = "") -> str:
+    """Return the DOI name that *doi* gives, encoded once for an address (see `_bare_doi`)."""
+    return urllib.parse.quote(_bare_doi(doi) or doi, safe=safe)
+
+
 def _doi_key(doi: str) -> str:
     """
     Return *doi* in the form in which two DOI names are compared for identity.
@@ -717,17 +722,12 @@ def _safe_get(
     url: str,
     source: str,
     params: dict | None = None,
-    unanswered: list[str] | None = None,
 ) -> dict | None:
     """
     Make a GET request with rate limiting and error handling.
 
     Returns the parsed JSON response, or None on failure.
     Logs errors to stderr but does not raise.
-
-    If the caller gives a list as `unanswered`, `source` is added to it when
-    the request got no usable answer. HTTP 404 is an answer: the source holds
-    no such record.
 
     Audit 2026-05-02 (D-M1, D-M2): the 429 path used to retry exactly
     once with a flat 5 s sleep, without honouring `Retry-After` and
@@ -745,16 +745,6 @@ def _safe_get(
     persistently rate-limited source therefore still drops out cleanly,
     leaving the remaining sources to answer, rather than crashing.
     """
-    data, answered = _get_json(client, url, source, params)
-    if unanswered is not None and not answered:
-        unanswered.append(source)
-    return data
-
-
-def _get_json(
-    client: httpx.Client, url: str, source: str, params: dict | None
-) -> tuple[dict | None, bool]:
-    """Do the work of `_safe_get`: return the JSON object or None, and whether that is an answer."""
     host = _host_of(url)
     params = _with_openalex_key(host, params)
     headers = _with_s2_key(host, None)
@@ -777,7 +767,7 @@ def _get_json(
                 MAX_RETRIES,
                 url,
             )
-            return None, False
+            return None
         if resp.status_code != 200:
             # Distinguish retryable transient failures (5xx) from terminal
             # 4xx so the log makes the failure mode visible. We still
@@ -792,7 +782,7 @@ def _get_json(
                 kind,
                 url,
             )
-            return None, resp.status_code == 404
+            return None
         data = resp.json()
         if not isinstance(data, dict):
             log.warning(
@@ -800,8 +790,8 @@ def _get_json(
                 source,
                 type(data).__name__,
             )
-            return None, False
-        return data, True
+            return None
+        return data
     except (httpx.HTTPError, json.JSONDecodeError) as exc:
         # Specific exceptions only — a programming bug should still crash
         # rather than be swallowed as "request failed".
@@ -811,7 +801,7 @@ def _get_json(
             type(exc).__name__,
             _redact(str(exc)),
         )
-        return None, False
+        return None
 
 
 # ============================================================================
@@ -1083,16 +1073,21 @@ def _crossref_date(raw: dict, field: str) -> tuple[int | None, int | None]:
     Return the year and the month of one of a CrossRef record's dates.
 
     CrossRef nests dates oddly ("date-parts": [[2025, 4]]), and any part can be
-    missing or null. Either value is None if it can't be read.
+    missing or null. Either value is None if it can't be read whole: a year of
+    five digits is an error, and no reason to take the first four.
     """
     value = raw.get(field)
     parts = value.get("date-parts") if isinstance(value, dict) else None
     first = parts[0] if isinstance(parts, list) and parts else None
     if not isinstance(first, list) or not first:
         return None, None
+    year = first[0]
+    if isinstance(year, str) and re.fullmatch(r"[0-9]{4}", year):
+        year = int(year)
+    if type(year) is not int or not 1400 <= year <= 2100:
+        return None, None
     month = first[1] if len(first) > 1 else None
-    in_a_year = isinstance(month, int) and 1 <= month <= 12
-    return _parse_year(first[0]), month if in_a_year else None
+    return year, month if type(month) is int and 1 <= month <= 12 else None
 
 
 def _normalise_crossref(raw: dict) -> dict[str, Any]:
@@ -1100,11 +1095,11 @@ def _normalise_crossref(raw: dict) -> dict[str, Any]:
     Normalise a CrossRef work record.
 
     `year` is the year to cite: that of the printed issue, which goes with the
-    volume and pages, or without one the year it went online. Many papers are
-    online a year or more before their issue, and other indexes often give
-    that year, so `year_print` and `year_online` give both. An online year
-    that is later than the issue's is left out: it says when a back issue was
-    digitised, and nobody should cite it.
+    volume and pages, or without one the year it went online. A paper is often
+    online a year or more before its issue. Then `year_online` gives that year
+    too, since other indexes, and people, may give it. An online year that
+    isn't earlier than the issue's is left out: a back issue that was digitised
+    later didn't come out then.
     """
     # Authors: CrossRef uses {given, family} objects for people and a
     # single {name} for an organisation ("World Health Organization",
@@ -1125,8 +1120,6 @@ def _normalise_crossref(raw: dict) -> dict[str, Any]:
         elif name:
             authors.append(name)
 
-    # `issued` is the earlier of the other two, by CrossRef's documentation. It is all that
-    # some records have, such as preprints.
     printed, online, issued = (
         _crossref_date(raw, field)[0] for field in ("published-print", "published-online", "issued")
     )
@@ -1135,16 +1128,63 @@ def _normalise_crossref(raw: dict) -> dict[str, Any]:
         "title": _crossref_full_title(raw),
         "authors": authors,
         "year": printed or online or issued,
-        "year_print": printed,
-        "year_online": None if printed and online and online > printed else online,
+        "year_online": online if printed and online and online < printed else None,
         "doi": raw.get("DOI"),
         "openalex_id": None,
         "s2_id": None,
-        "citation_count": raw.get("is-referenced-by-count"),
+        "citation_count": _count(raw.get("is-referenced-by-count")),
         "reference_count": raw.get("references-count"),
         "source": "crossref",
         "abstract": raw.get("abstract"),
     }
+
+
+def _count(value: Any) -> int | None:
+    """Return a citation count if it is one: a whole number, zero or more. Else None."""
+    return value if type(value) is int and value >= 0 else None
+
+
+def _is_of(asked: str, source: str, named: Any, arxiv_id: Any = None) -> bool:
+    """
+    Say whether a source's record is of the paper that was asked for.
+
+    A source can answer with another paper's record, whose count and authors
+    would then pass for this one's. Only a record that names another paper is
+    known to be one. A record that names none is taken as before.
+
+    Semantic Scholar keeps one record for a preprint and its published
+    version, under the published DOI. For the preprint's own DOI that is
+    another paper's record too: its title, authors, and year can differ.
+
+    Args:
+        asked: The DOI name that was asked for, from `_bare_doi`.
+        source: The source, for the log.
+        named: The DOI that the record names, as the source wrote it. It may
+            be a link, whose name is percent-encoded.
+        arxiv_id: The arXiv identifier that the record names, if it does.
+    """
+    if isinstance(named, str) and named.strip():
+        own = _bare_doi(named)
+        same = own is not None and _same_doi(own, asked)
+    else:
+        prefix, _, wanted = asked.lower().partition("10.48550/arxiv.")
+        preprint = wanted if not prefix else ""
+        named = arxiv_id
+        same = not (preprint and isinstance(arxiv_id, str) and arxiv_id.strip())
+        if not same:
+            # An identifier may name a version. Two that do have to name the same one.
+            ours, theirs = (
+                re.fullmatch(r"(.+?)(v\d+)?", each, re.DOTALL).groups()
+                for each in (preprint, arxiv_id.strip().lower())
+            )
+            same = ours[0] == theirs[0] and (None in (ours[1], theirs[1]) or ours == theirs)
+    if not same:
+        log.warning(
+            "metadata: %s answered with the record of another paper (%s), which is left out",
+            source,
+            named,
+        )
+    return same
 
 
 def _normalise_s2(raw: dict) -> dict[str, Any]:
@@ -1156,19 +1196,18 @@ def _normalise_s2(raw: dict) -> dict[str, Any]:
             authors.append(name)
 
     # Extract DOI from externalIds
-    external_ids = raw.get("externalIds", {}) or {}
-    doi = external_ids.get("DOI")
+    external_ids = raw.get("externalIds")
+    doi = external_ids.get("DOI") if isinstance(external_ids, dict) else None
 
     return {
         "title": raw.get("title"),
         "authors": authors,
         "year": raw.get("year"),
-        "year_print": None,
         "year_online": None,
         "doi": doi,
         "openalex_id": None,
         "s2_id": raw.get("paperId"),
-        "citation_count": raw.get("citationCount"),
+        "citation_count": _count(raw.get("citationCount")),
         "source": "s2",
         "abstract": raw.get("abstract"),
     }
@@ -1187,9 +1226,9 @@ def _normalise_openalex(raw: dict) -> dict[str, Any]:
         if name:
             authors.append(name)
 
-    # OpenAlex DOI includes a URL prefix (various formats seen)
+    # OpenAlex gives the DOI as a link, in which the name is percent-encoded
     doi_url = raw.get("doi") or ""
-    doi = re.sub(r"^https?://(dx\.)?doi\.org/", "", doi_url) if doi_url else None
+    doi = _bare_doi(doi_url) if doi_url else None
 
     # OpenAlex ID is a URL like https://openalex.org/W1234567
     oa_id = raw.get("id", "")
@@ -1198,12 +1237,11 @@ def _normalise_openalex(raw: dict) -> dict[str, Any]:
         "title": raw.get("display_name") or raw.get("title"),
         "authors": authors,
         "year": raw.get("publication_year"),
-        "year_print": None,
         "year_online": None,
         "doi": doi,
         "openalex_id": oa_id,
         "s2_id": None,
-        "citation_count": raw.get("cited_by_count"),
+        "citation_count": _count(raw.get("cited_by_count")),
         "source": "openalex",
         "abstract": _reconstruct_openalex_abstract(raw),
     }
@@ -1322,11 +1360,11 @@ def _normalise_csl(raw: dict, requested: str) -> dict[str, Any]:
         if name:
             authors.append(name)
 
-    # CrossRef's own CSL-JSON has the same three dates as its API. Other registries give
-    # `issued` alone.
-    printed, online, issued = (
-        _crossref_date(raw, field)[0] for field in ("published-print", "published-online", "issued")
-    )
+    year = None
+    issued = raw.get("issued")
+    parts = issued.get("date-parts") if isinstance(issued, dict) else None
+    if isinstance(parts, list) and parts and isinstance(parts[0], list) and parts[0]:
+        year = _parse_year(parts[0][0])
 
     # The record's own DOI, kept apart from the DOI asked for, so that a
     # value the helper supplied is never mistaken for one the record gave.
@@ -1341,9 +1379,8 @@ def _normalise_csl(raw: dict, requested: str) -> dict[str, Any]:
     return {
         "title": title,
         "authors": authors,
-        "year": printed or online or issued,
-        "year_print": printed,
-        "year_online": None if printed and online and online > printed else online,
+        "year": year,
+        "year_online": None,
         "doi": record_doi,
         "requested_doi": requested,
         "doi_check": doi_check,
@@ -1387,25 +1424,6 @@ def _first_or_none(lst: list) -> str | None:
 # ============================================================================
 
 
-def _largest_count(*records: dict) -> int | None:
-    """Return the largest citation count that any record gives, or None if none gives one."""
-    counts = [record.get("citation_count") for record in records]
-    return max((count for count in counts if type(count) is int), default=None)
-
-
-def _year_to_cite(*records: dict) -> int | None:
-    """
-    Return the year of the printed issue if any record gives it, else the online year.
-
-    Without either, it is the earliest that any record gives, so that the
-    answer doesn't depend on the order of the records.
-    """
-    for field in ("year_print", "year_online"):
-        if known := [record[field] for record in records if record.get(field)]:
-            return known[0]
-    return min((record["year"] for record in records if record.get("year")), default=None)
-
-
 def _merge_paper_records(base: dict, extra: dict) -> dict:
     """
     Merge two paper records sharing a DOI, filling gaps in `base` from
@@ -1419,11 +1437,6 @@ def _merge_paper_records(base: dict, extra: dict) -> dict:
     used by `cmd_metadata` (truthiness check, so empty lists / zero counts
     can be filled in by populated values from other sources).
 
-    Two fields are exceptions, as in `cmd_metadata`, so that the result
-    doesn't depend on which record came first. `citation_count` is the
-    larger of the two counts (in 0.6.0 and earlier, the first that wasn't
-    zero). `year` is that of the printed issue, if either record gives it.
-
     `sources` is accumulated as a list so the merged record records every
     upstream that contributed.
     """
@@ -1434,8 +1447,6 @@ def _merge_paper_records(base: dict, extra: dict) -> dict:
             continue
         if value and not merged.get(key):
             merged[key] = value
-    merged["citation_count"] = _largest_count(base, extra)
-    merged["year"] = _year_to_cite(base, extra)
 
     # Track all contributing sources. Promote `source` to `sources` list.
     sources: list[str] = []
@@ -1664,38 +1675,28 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
 
     Tries CrossRef first, then Semantic Scholar, then OpenAlex, and merges
     their results to produce the most complete record. The sources count
-    citations differently, so `citation_counts` gives each one's own count;
-    `citation_count` is the largest of them, whatever the order of the
-    sources (in 0.6.0 and earlier, the first that wasn't zero, CrossRef's
-    before the others'). It can still change when a source doesn't answer,
-    so `sources_unanswered` names those that didn't: a count that was right
-    may be missing because of one of them. The sources can differ on the year
-    too. `year` is that of the printed issue if CrossRef gives it (see
-    `_year_to_cite`); `year_print` and `year_online` are
-    CrossRef's (see `_normalise_crossref`), and `year_by_source` gives each
-    source's own. When
-    none of the three holds a record, a CSL-JSON record is read through
-    doi.org's content negotiation (`_agency_record`), with `source` and
-    `sources` naming that route as `DOI_CSL_SOURCE`, `record_url` the
-    address that answered, and `requested_doi`, `doi_check`, and
-    `doi_check_note` saying whether the record names the DOI asked for; it
-    has no citation count. Only when that fails too is the result "No
-    metadata found".
+    citations differently, so `citation_counts` gives each one's own count.
+    `citation_count` is the first that isn't zero. `year` is that of the
+    printed issue where CrossRef gives it, and `year_online` an earlier one
+    in which the paper went online (see `_normalise_crossref`). A record of
+    another paper is left out (see `_is_of`). When none of the three holds a
+    record, a CSL-JSON record is read through doi.org's
+    content negotiation (`_agency_record`), with `source` and `sources`
+    naming that route as `DOI_CSL_SOURCE`, `record_url` the address that
+    answered, and `requested_doi`, `doi_check`, and `doi_check_note` saying
+    whether the record names the DOI asked for; it has no citation count.
+    Only when that fails too is the result "No metadata found".
     """
     results = []
-    unanswered: list[str] = []
+    asked = _bare_doi(doi)
+    if not asked:
+        return {"error": f"No DOI can be read from: {doi}"}
 
     # CrossRef
-    data = _safe_get(
-        client,
-        f"{CROSSREF_BASE}/works/{urllib.parse.quote(doi, safe='')}",
-        "crossref",
-        unanswered=unanswered,
-    )
-    if data and "message" in data:
-        results.append(_normalise_crossref(data["message"]))
-    elif data is not None:
-        unanswered.append("crossref")  # an answer without a record says nothing of the paper
+    data = _safe_get(client, f"{CROSSREF_BASE}/works/{_doi_path(doi)}", "crossref")
+    message = data.get("message") if data else None
+    if message and isinstance(message, dict) and _is_of(asked, "crossref", message.get("DOI")):
+        results.append(_normalise_crossref(message))
 
     # Semantic Scholar
     s2_fields = (
@@ -1704,36 +1705,32 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
     )
     data = _safe_get(
         client,
-        f"{S2_BASE}/paper/DOI:{urllib.parse.quote(doi, safe='')}",
+        f"{S2_BASE}/paper/DOI:{_doi_path(doi)}",
         "s2",
         params={"fields": s2_fields},
-        unanswered=unanswered,
     )
-    if data and "paperId" in data:
+    ids = data.get("externalIds") if data else None
+    ids = ids if isinstance(ids, dict) else {}
+    if data and data.get("paperId") and _is_of(asked, "s2", ids.get("DOI"), ids.get("ArXiv")):
         record = _normalise_s2(data)
         # Add extra S2 fields
         record["reference_count"] = data.get("referenceCount")
         record["fields_of_study"] = data.get("fieldsOfStudy")
         record["publication_types"] = data.get("publicationTypes")
         results.append(record)
-    elif data is not None:
-        unanswered.append("s2")  # such as {"message": "Too Many Requests"}
 
     # OpenAlex
     data = _safe_get(
         client,
-        f"{OPENALEX_BASE}/works/doi:{urllib.parse.quote(doi, safe='')}",
+        f"{OPENALEX_BASE}/works/doi:{_doi_path(doi)}",
         "openalex",
         params=_polite(),
-        unanswered=unanswered,
     )
-    if data and "id" in data:
+    if data and data.get("id") and _is_of(asked, "openalex", data.get("doi")):
         record = _normalise_openalex(data)
         record["is_oa"] = data.get("open_access", {}).get("is_oa")
         record["oa_url"] = data.get("open_access", {}).get("oa_url")
         results.append(record)
-    elif data is not None:
-        unanswered.append("openalex")
 
     if not results:
         # No index holds the DOI (or none could be read): ask doi.org, which
@@ -1743,10 +1740,7 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
             return {"error": f"No metadata found for DOI: {doi}"}
         log.info("metadata: no index holds %s; read a CSL-JSON record through doi.org", doi)
         agency["sources"] = [DOI_CSL_SOURCE]
-        agency["sources_unanswered"] = unanswered
         agency["citation_counts"] = {}  # no source gave a count, not even zero
-        year = agency.get("year")
-        agency["year_by_source"] = {DOI_CSL_SOURCE: year} if year is not None else {}
         return agency
 
     # Merge: start with first result, fill gaps from subsequent.
@@ -1757,17 +1751,9 @@ def cmd_metadata(doi: str, client: httpx.Client) -> dict:
         for key, value in extra.items():
             if value and not merged.get(key):
                 merged[key] = value
-    merged["year"] = _year_to_cite(*results)
     merged["sources"] = [r["source"] for r in results]
-    merged["sources_unanswered"] = unanswered
     merged["citation_counts"] = {
         r["source"]: r["citation_count"] for r in results if r.get("citation_count") is not None
-    }
-    # The largest count, not the first: the gap-fill above would keep
-    # CrossRef's whenever it isn't zero.
-    merged["citation_count"] = _largest_count(*results)
-    merged["year_by_source"] = {
-        r["source"]: r["year"] for r in results if r.get("year") is not None
     }
     return merged
 
@@ -1795,9 +1781,7 @@ def cmd_references(
     openalex_papers: list[dict] = []
 
     # CrossRef: reference array
-    data = _safe_get(
-        client, f"{CROSSREF_BASE}/works/{urllib.parse.quote(doi, safe='')}", "crossref"
-    )
+    data = _safe_get(client, f"{CROSSREF_BASE}/works/{_doi_path(doi)}", "crossref")
     if data and "message" in data:
         refs = data["message"].get("reference", [])
         for ref in refs:
@@ -1827,7 +1811,7 @@ def cmd_references(
     )
     data = _safe_get(
         client,
-        f"{S2_BASE}/paper/DOI:{urllib.parse.quote(doi, safe='')}",
+        f"{S2_BASE}/paper/DOI:{_doi_path(doi)}",
         "s2",
         params={"fields": s2_fields},
     )
@@ -1845,7 +1829,7 @@ def cmd_references(
     # OpenAlex: referenced_works list (gives OpenAlex IDs, need to resolve)
     data = _safe_get(
         client,
-        f"{OPENALEX_BASE}/works/doi:{urllib.parse.quote(doi, safe='')}",
+        f"{OPENALEX_BASE}/works/doi:{_doi_path(doi)}",
         "openalex",
         params=_polite(),
     )
@@ -1913,7 +1897,7 @@ def cmd_citations(
     )
     data = _safe_get(
         client,
-        f"{S2_BASE}/paper/DOI:{urllib.parse.quote(doi, safe='')}",
+        f"{S2_BASE}/paper/DOI:{_doi_path(doi)}",
         "s2",
         params={"fields": s2_fields},
     )
@@ -1930,7 +1914,7 @@ def cmd_citations(
     # First resolve DOI to OpenAlex ID
     oa_data = _safe_get(
         client,
-        f"{OPENALEX_BASE}/works/doi:{urllib.parse.quote(doi, safe='')}",
+        f"{OPENALEX_BASE}/works/doi:{_doi_path(doi)}",
         "openalex",
         params=_polite({"select": "id"}),
     )
@@ -2037,7 +2021,7 @@ def cmd_openalex_cited_by(
     # Resolve DOI to OpenAlex ID
     oa_data = _safe_get(
         client,
-        f"{OPENALEX_BASE}/works/doi:{urllib.parse.quote(doi, safe='')}",
+        f"{OPENALEX_BASE}/works/doi:{_doi_path(doi)}",
         "openalex",
         params=_polite({"select": "id,cited_by_count"}),
     )
@@ -2375,8 +2359,9 @@ def cmd_bibtex(
 
     A registry's entry often pairs the year that a paper went online with the
     volume of an issue printed a year later. Where CrossRef gives a print
-    date, the entry gets the issue's year and month, and a comment says what
-    was changed (see `_with_issue_date`).
+    date, the entry gets the issue's year and month, and a comment says so
+    (see `_with_issue_date`). If CrossRef didn't say, a comment at the top of
+    the file names the papers.
 
     Returns concatenated BibTeX entries as a single string. A DOI with no
     entry leaves a `% FAILED` comment in its place, naming why each source
@@ -2394,7 +2379,8 @@ def cmd_bibtex(
     #: suffixed rather than silently shadowing an earlier entry.
     seen_keys: set[str] = set()
     missing: list[str] = []
-    issues, unchecked = _issue_dates(dois, client)
+    issues, unanswered = _issue_dates(dois, client)
+    unchecked: list[str] = []
     redated = 0
 
     for doi in dois:
@@ -2402,10 +2388,13 @@ def cmd_bibtex(
         # produced only when a source returned a complete bibliographic record.
         record, reasons = _fetch_bibtex_record(doi, client, bibtex_headers)
         if record is not None:
-            dated = _with_issue_date(
-                record, *issues.get(_doi_key(_bare_doi(doi) or doi), (None, None, None))
-            )
+            key = _doi_key(_bare_doi(doi) or doi)
+            dated = _with_issue_date(record, *issues.get(key, (None, None, None)))
             redated += dated != record
+            # Without a reason, CrossRef gave the entry itself, so it knows the paper and
+            # should have given its dates. Papers of other registries have no such dates.
+            if doi in unanswered or (key not in issues and not reasons):
+                unchecked.append(doi)
             entries.append(_dedupe_bibtex_key(dated, seen_keys))
             log.info("bibtex: generated entry for %s", doi)
             continue
@@ -2474,29 +2463,29 @@ _DATES_AT_ONCE = 40
 
 def _issue_dates(
     dois: list[str], client: httpx.Client
-) -> tuple[dict[str, tuple[int, int | None, int | None]], list[str]]:
+) -> tuple[dict[str, tuple[int | None, int | None, int | None]], list[str]]:
     """
     Ask CrossRef when the issues of some papers were printed.
 
     Args:
-        dois: The papers. One request covers many of them.
-        client: The HTTP client.
+        dois: The papers, each as a DOI name or a link.
+        client: The HTTP client. One request covers many papers.
 
     Returns:
-        Two things. First, for each paper with a print date, by `_doi_key`: the
-        year and month of its issue, and the year it went online. The month and
-        the online year may be None. Papers that CrossRef gives no print date
-        are left out: journals that are only online, preprints, and other
-        registries' DOIs. Second, the DOIs that CrossRef gave no answer about.
+        Two things. First, for each paper that CrossRef answered about, by
+        `_doi_key`: the year and month of its issue, and the year it went
+        online, each None if CrossRef doesn't give it. Second, the DOIs that
+        it couldn't be asked about, or gave no answer to.
     """
-    found: dict[str, tuple[int, int | None, int | None]] = {}
+    found: dict[str, tuple[int | None, int | None, int | None]] = {}
+    names = {doi: _bare_doi(doi) or doi for doi in dois}
     # A comma separates filters, so a DOI with one in it can't be asked about this way.
-    askable = [doi for doi in dois if "," not in doi]
-    unchecked = [doi for doi in dois if "," in doi]
+    unanswered = [doi for doi, name in names.items() if "," in name]
+    askable = [doi for doi in names if doi not in unanswered]
     for start in range(0, len(askable), _DATES_AT_ONCE):
         some = askable[start : start + _DATES_AT_ONCE]
         params = {
-            "filter": ",".join(f"doi:{_bare_doi(doi) or doi}" for doi in some),
+            "filter": ",".join(f"doi:{names[doi]}" for doi in some),
             "select": "DOI,published-print,published-online",
             "rows": len(some),
         }
@@ -2504,16 +2493,13 @@ def _issue_dates(
         message = data.get("message") if data else None
         items = message.get("items") if isinstance(message, dict) else None
         if not isinstance(items, list):
-            unchecked += some
+            unanswered += some
             continue
         for item in items:
-            doi = item.get("DOI") if isinstance(item, dict) else None
-            if not isinstance(doi, str):
-                continue
-            year, month = _crossref_date(item, "published-print")
-            if year:
-                found[_doi_key(doi)] = (year, month, _crossref_date(item, "published-online")[0])
-    return found, unchecked
+            if isinstance(item, dict) and isinstance(item.get("DOI"), str):
+                online = _crossref_date(item, "published-online")[0]
+                found[_doi_key(item["DOI"])] = (*_crossref_date(item, "published-print"), online)
+    return found, unanswered
 
 
 def _with_issue_date(record: str, year: int | None, month: int | None, online: int | None) -> str:
@@ -2535,11 +2521,14 @@ def _with_issue_date(record: str, year: int | None, month: int | None, online: i
     """
     if year is None or online is None or year == online:
         return record
-    entry = bibtexparser.loads(record, parser=_bibtex_parser()).entries[0]
+    entry = _bibtex_entry(record)
     if str(entry.get("year", "")).strip() != str(online):
         return record
+    # `date` says the same as the two others in full, and would contradict them. The month is
+    # the one that it went online.
+    for field in ("date", "month"):
+        entry.pop(field, None)
     entry["year"] = str(year)
-    entry.pop("month", None)  # the month that it went online
     if month:
         entry["month"] = _MONTHS[month - 1]
     return (
@@ -2608,6 +2597,11 @@ def _bibtex_parser() -> BibTexParser:
     return parser
 
 
+def _bibtex_entry(record: str) -> dict[str, str]:
+    """Return the fields of a record that `_bibtex_record` gave."""
+    return bibtexparser.loads(record, parser=_bibtex_parser()).entries[0]
+
+
 def _bibtex_text(entry: dict[str, str]) -> str:
     """Write one entry out as BibTeX."""
     single = BibDatabase()
@@ -2629,12 +2623,10 @@ def _fetch_bibtex_record(
     that outlasted its retries skipped the resolver altogether. Each source
     keeps its own bounded retries through ``_request_with_retry``.
     """
-    crossref = (
-        f"{CROSSREF_BASE}/works/{urllib.parse.quote(doi, safe='')}/transform/application/x-bibtex"
-    )
+    crossref = f"{CROSSREF_BASE}/works/{_doi_path(doi)}/transform/application/x-bibtex"
     # The resolver forwards to whichever registry holds the DOI (DataCite
     # for arXiv and Zenodo, among others).
-    resolver = f"{DOI_RESOLVER}/{urllib.parse.quote(doi, safe='/')}"
+    resolver = f"{DOI_RESOLVER}/{_doi_path(doi, safe='/')}"
     # CrossRef keeps the caller's headers, whose User-Agent may carry the
     # polite-pool contact address. The resolver leg, and every hop of its
     # redirects, identifies the tool alone, as the other doi.org requests do
@@ -2670,6 +2662,11 @@ def _fetch_bibtex_record(
                 f"{label}: "
                 + ("empty response" if not text.strip() else "no complete BibTeX record")
             )
+            continue
+        # A backslash is LaTeX's, as in "\\_", and no part of the name.
+        named = _bare_doi(_bibtex_entry(record).get("doi", "").replace("\\", ""))
+        if named and not _same_doi(named, _bare_doi(doi) or doi):
+            reasons.append(f"{label}: the record of another paper ({named})")
             continue
         return record, reasons
     return None, reasons

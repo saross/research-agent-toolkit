@@ -200,10 +200,8 @@ Reuse the lit-search metadata helper — same tool the
 
 For arXiv-only IDs (no DOI yet), construct a DOI of the form
 `10.48550/arXiv.{id}` and query that. Compare: title, year, authors,
-citation count (within 10% or ±20 of any one count in `citation_counts`).
-The year may match `year`, `year_print`, or `year_online`: a paper is often
-online a year before its issue. If `sources_unanswered` names a source, a
-count above all the others is unverifiable, not a failure.
+citation count (within 10% or ±20 absolute, per the lit-scout-verifier
+rule).
 
 ### Generic URLs (blog posts, Stack Overflow, etc.)
 

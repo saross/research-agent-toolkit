@@ -100,11 +100,10 @@ Parse the `metadata` JSON, and extract:
 
 - the `authors` array: the full ordered list of family names, and the
   total author count, not only the first element;
-- `year`, and CrossRef's `year_print` and `year_online`;
+- `year`, and `year_online` if it is given;
 - `title`;
-- `citation_counts`, each source's own count, and `citation_count`, the
-  largest of them;
-- `sources_unanswered`, the sources that gave no answer this time;
+- `citation_counts`, each source's own count, and `citation_count`, the one
+  that `metadata` picked;
 - `doi`, the DOI the record itself names, and for a doi.org record
   `doi_check`, which compares it with `requested_doi`, the DOI asked for.
   A record is the row's only if its `doi` is the row's DOI, with A–Z
@@ -140,14 +139,10 @@ Compare them with the row's claims. A claim **passes** if:
   `family="Philippe"` for a paper by an author widely known as "Philippe
   Lanos", the true family name is Lanos. This applies at every position
   you compare, not only the first.
-- **Year:** matches `year`, `year_print`, or `year_online` exactly. A paper
-  is often online a year or more before its issue is printed, and both years
-  are right. Drafts from older versions, and other indexes, may give either.
-  If the row shows two years, `(2025; online 2024)`, the claim covers both:
-  the first has to be `year` and the second `year_online`. If one is wrong,
-  fail the claim, say in `fix_hint` which, and correct it in the table. If no
-  year matches and `sources_unanswered` names `crossref`, the claim is
-  `unverifiable`: only CrossRef gives the year of the issue.
+- **Year:** matches `year` exactly, or `year_online`. A paper is often
+  online a year or more before its issue is printed, and people cite either
+  year. `metadata` gives `year_online` only if CrossRef has both dates and
+  the online one is earlier.
 - **Title:** matches approximately; minor formatting and capitalisation
   differences are fine.
 - **Cites:** within 10% of the count of **any one** source in
@@ -157,11 +152,8 @@ Compare them with the row's claims. A claim **passes** if:
   only with a claim of 5 or fewer: an index often holds 0 for a paper that it
   has barely covered. Where `citation_counts` is empty, no source gave a
   count, and the claim is `unverifiable`, by whatever route the record came.
-  Where no count agrees, measure from the nearest, with one exception: if
-  `sources_unanswered` names a source and the claim is **above** every count
-  you have, and outside the PASS band, the claim is `unverifiable`. The proposer reports the largest
-  count, and the source that gave it may be the one that is silent now. Give
-  the source and its count in `source_method`. Where the only
+  Where no count agrees, measure from the nearest. Give the
+  source and its count in `source_method`. Where the only
   record is the doi.org one, and no other source gives a count,
   the Cites claim is `unverifiable` ("no source holds a citation count"),
   never FAIL.
@@ -303,9 +295,9 @@ for each claim, and the PARTIAL band sits between PASS and FAIL:
 | Field | PASS | PARTIAL | FAIL |
 | --- | --- | --- | --- |
 | `authors` | The first author's family name, the author count, and every named later author's family name all match, in order; minor formatting variation is fine | Only the rendering style differs ("Smith & Jones" or "Smith and Jones"), with the first author, count, and all named authors otherwise correct | A wrong first-author family name, **OR** a count mismatch, **OR** any named later author wrong or out of order |
-| `year` | Exact match with `year`, `year_print`, or `year_online`. Where the row shows two years, both have to be right | Within one year of any of the three | More than one year from all three, or a wrong online year beside a right one. Not if `sources_unanswered` names `crossref` and no year matches: that is `unverifiable` |
+| `year` | Exact match with `year`, or with `year_online` | Within one year of either | More than one year from both |
 | `title` | Approximate match (capitalisation, punctuation, and a leading "The" may vary) | The same paper, with markedly different wording, such as a subtitle present in one and absent in the other | A different paper |
-| `citation_count` | Within 10% or 20 (whichever is larger) of any one source's count above zero. A source's zero passes a claim of 5 or fewer | Within 25% or 50 of a count above zero, but outside the PASS band. A claim of 6 to 20, where every source says zero | Further out from every source's count: a different paper, or a stale fetch. **Neither this nor PARTIAL** if the claim is above every count and `sources_unanswered` names a source: that is `unverifiable` |
+| `citation_count` | Within 10% or 20 (whichever is larger) of any one source's count above zero. A source's zero passes a claim of 5 or fewer | Within 25% or 50 of a count above zero, but outside the PASS band. A claim of 6 to 20, where every source says zero | Further out from every source's count: a different paper, or a stale fetch |
 | `doi_resolves` | `lit-search doi-exists` returns `resolves`, and a record you have read from `lit-search metadata`, the registering agency's public metadata service (including DataCite), or the authoritative arXiv record has a DOI and bibliographic identity that match the expected work | (No PARTIAL: the check is binary) | `lit-search doi-exists` returns `not_found` for this DOI, or the record at the DOI is a different paper. `registered_no_url`, a lookup that didn't complete, and a missing CrossRef, Semantic Scholar, or OpenAlex record are `unverifiable`, never FAIL |
 
 **Why count and later-author mismatches must be FAIL, not PARTIAL.** The

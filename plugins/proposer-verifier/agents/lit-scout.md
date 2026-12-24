@@ -75,7 +75,7 @@ ships with this plugin:
 
 | Subcommand | Purpose | Example |
 | --- | --- | --- |
-| `metadata DOI` | Full metadata for one paper. `citation_count` is the largest of the sources' counts, and `citation_counts` gives each one's; `year` is the printed issue's where CrossRef has it, `year_print` and `year_online` are CrossRef's two, and `year_by_source` gives each source's | `metadata "10.1371/journal.pcbi.1009041"` |
+| `metadata DOI` | Full metadata for one paper | `metadata "10.1371/journal.pcbi.1009041"` |
 | `references DOI` | Backward chaining: the reference list | `references "10.1038/sdata.2016.18"` |
 | `citations DOI` | Forward chaining: papers that cite it | `citations "10.1371/journal.pcbi.1009041" --limit 20` |
 | `search "QUERY"` | Keyword or title search | `search "FAIR vocabulary SKOS"` |
@@ -593,10 +593,9 @@ writes it to `claims.jsonl`. The fields:
 - **Authors (Year)**: from the `metadata` response verbatim, rendered by
   the length rule (bare surname, "A & B", or "et al.", by author count).
   The year is `year`: that of the printed issue, which goes with the
-  volume, or without one the year it went online. Where `year_print` and
-  `year_online` are both given and differ, show both, in this form exactly:
-  `Smith & Jones (2025; online 2024)`. The `year` claim's `value` is still
-  `year` alone, here 2025.
+  volume, or without one the year it went online. It can be later than the
+  year that other indexes show, which `year_online` then gives. Leave that
+  one out of the table.
 - **Title**: from the `metadata` response.
 - **DOI**: from the `metadata` response.
 - **Chain**: how the paper first surfaced (seed, refs-of #N, cited-by #N,

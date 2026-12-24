@@ -93,11 +93,13 @@ def test_the_agents_write_to_the_path_they_are_given(name: str) -> None:
 @pytest.mark.parametrize(
     ("name", "folder"), [("lit-scout.md", "scout-work"), ("lit-scout-verifier.md", "verifier-work")]
 )
-def test_the_agents_keep_working_files_in_the_run_folder(name: str, folder: str) -> None:
-    """Not under /tmp, which a restart clears, and one folder per run, never shared."""
+def test_the_agents_keep_their_working_files_in_the_run(name: str, folder: str) -> None:
+    """Files under `/tmp` are lost at a restart, and two runs at once could share them."""
     text = _flat((PLUGIN / "agents" / name).read_text())
+    assert f"a folder named `{folder}` inside the folder that holds `output_path`" in text or (
+        f"in a folder named `{folder}` inside the folder that holds `output_path`" in text
+    )
     assert "/tmp/" not in text
-    assert f"folder named `{folder}` inside the folder that holds `output_path`" in text
 
 
 @pytest.mark.parametrize(
@@ -105,27 +107,11 @@ def test_the_agents_keep_working_files_in_the_run_folder(name: str, folder: str)
     [
         ("lit-scout-verifier.md", "**Read no other file of the run,** apart from your own working"),
         ("lit-scout-verifier.md", "not the proposer's in `scout-work`, and nothing from another"),
-        ("lit-scout-verifier.md", "matches `year`, `year_print`, or `year_online` exactly"),
-        (
-            "lit-scout-verifier.md",
-            "| Exact match with `year`, `year_print`, or `year_online`. Where",
-        ),
-        ("lit-scout-verifier.md", "Where the row shows two years, both have to be right |"),
-        ("lit-scout-verifier.md", "| More than one year from all three, or a wrong online year"),
-        ("lit-scout-verifier.md", "`sources_unanswered` names `crossref`, the claim is `unverifi"),
-        (
-            "lit-scout-verifier.md",
-            "if `sources_unanswered` names a source and the claim is **above** every count you "
-            "have, and outside the PASS band, the claim is `unverifiable`",
-        ),
-        ("lit-scout-verifier.md", "**Neither this nor PARTIAL** if the claim is above every count"),
-        (
-            "prior-art-scout-verifier.md",
-            "The year may match `year`, `year_print`, or `year_online`",
-        ),
+        ("lit-scout-verifier.md", "**Year:** matches `year` exactly, or `year_online`."),
+        ("lit-scout-verifier.md", "| Exact match with `year`, or with `year_online` | Within one"),
         ("lit-scout.md", "Don't query those three services directly with `curl` or WebFetch"),
-        ("lit-scout.md", "`Smith & Jones (2025; online 2024)`"),
-        ("lit-scout.md", "The `year` claim's `value` is still `year` alone"),
+        ("lit-scout.md", "The year is `year`: that of the printed issue"),
+        ("lit-scout.md", "`year_online` then gives. Leave that one out of the table."),
     ],
 )
 def test_the_agents_keep_the_rules_that_the_scripts_rely_on(name: str, rule: str) -> None:

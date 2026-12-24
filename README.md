@@ -180,11 +180,10 @@ version 2.1.322 behaves; the agents treat either as "not set".
 ### Which year the literature scout gives
 
 Many papers are online a year or more before their issue is printed. The scout gives the year of
-the issue, which goes with the volume and pages, and shows both where they differ:
-`Smith & Jones (2025; online 2024)`. The verifier accepts either year. Registries often put the
-online year in their BibTeX beside the issue's volume, so the scout corrects the year and month
-there, with a comment above each entry that it changed. A journal that is only online has just the
-one year. If your style wants the online year, it is in the table and in that comment.
+the issue, which goes with the volume and pages, and the verifier accepts the online year too.
+Registries often put the online year in their BibTeX beside the issue's volume, so the scout
+corrects the year and month there, with a comment above each entry that it changed. If your style
+wants the online year, it is in that comment. A journal that is only online has just the one year.
 
 ### Where the literature scout keeps its files
 

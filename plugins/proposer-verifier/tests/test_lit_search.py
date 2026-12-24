@@ -356,12 +356,11 @@ class TestMetadata:
 
 class TestMetadataCitationCounts:
     """
-    `metadata` gives each source's citation count, and the largest as `citation_count`.
+    `metadata` gives each source's citation count, as well as the one it picked.
 
-    The sources count differently. In real runs on 8 December 2026 a count
-    changed between two calls, which a verifier could take for an error in the
-    row: in 0.6.0 and earlier the one picked was the first that wasn't zero, so it
-    depended on which source came first and on which of them answered.
+    The sources count differently, and the one picked depends on which of them
+    answered. In real runs on 8 December 2026 a count changed between two
+    calls, which a verifier could take for an error in the row.
     """
 
     OPENALEX = {"id": "https://openalex.org/W1", "display_name": "A title", "cited_by_count": 41}
@@ -374,54 +373,8 @@ class TestMetadataCitationCounts:
 
     def test_every_sources_count_is_given(self):
         picked, counts = self._counts(CROSSREF_WORK, S2_PAPER, self.OPENALEX)
-        assert picked == 41
+        assert picked == 37
         assert counts == {"crossref": 37, "s2": 35, "openalex": 41}
-
-    def test_a_lower_crossref_count_gives_way_to_openalexs(self):
-        """CrossRef is asked first, but its count wins only when it is the largest."""
-        assert self._counts(CROSSREF_WORK, None, self.OPENALEX)[0] == 41
-
-    def test_a_zero_from_crossref_gives_the_largest_of_the_others(self):
-        uncited = {**CROSSREF_WORK["message"], "is-referenced-by-count": 0}
-        picked, counts = self._counts({"message": uncited}, S2_PAPER, self.OPENALEX)
-        assert picked == 41
-        assert counts == {"crossref": 0, "s2": 35, "openalex": 41}
-
-    def test_the_count_does_not_depend_on_which_source_holds_it(self):
-        """The same counts, held by other sources, give the same answer."""
-        crossref_high = {**CROSSREF_WORK["message"], "is-referenced-by-count": 41}
-        openalex_low = {**self.OPENALEX, "cited_by_count": 37}
-        assert self._counts({"message": crossref_high}, S2_PAPER, openalex_low)[0] == 41
-        assert self._counts(CROSSREF_WORK, S2_PAPER, self.OPENALEX)[0] == 41
-
-    def test_merged_records_take_the_largest_count_in_any_order(self):
-        """`_deduplicate`, and so `search`, `references`, and `citations`, use the same rule."""
-        records = [
-            {"doi": "10.1234/x", "citation_count": count, "source": source}
-            for count, source in ((37, "crossref"), (0, "s2"), (41, "openalex"))
-        ]
-        for order in itertools.permutations(records):
-            assert lit_search._deduplicate(list(order))[0]["citation_count"] == 41
-
-    def test_a_search_takes_the_largest_count_as_well(self):
-        lists = [
-            [{"doi": "10.1234/x", "title": "T", "citation_count": 37, "source": "crossref"}],
-            [{"doi": "10.1234/x", "title": "T", "citation_count": 41, "source": "openalex"}],
-        ]
-        for order in (lists, lists[::-1]):
-            merged = lit_search._combine_sources([list(each) for each in order], 10, "results")
-            assert [paper["citation_count"] for paper in merged] == [41]
-
-    def test_no_count_anywhere_is_none_and_not_zero(self):
-        uncounted = dict(CROSSREF_WORK["message"])
-        del uncounted["is-referenced-by-count"]
-        assert self._counts({"message": uncounted}, None, None) == (None, {})
-        records = [{"doi": "10.1234/x", "source": s, "citation_count": None} for s in ("a", "b")]
-        assert lit_search._deduplicate(records)[0]["citation_count"] is None
-
-    @pytest.mark.parametrize("odd", ["99", 99.5, True, None, [99]], ids=repr)
-    def test_a_count_that_is_no_whole_number_is_passed_over(self, odd):
-        assert lit_search._largest_count({"citation_count": odd}, {"citation_count": 7}) == 7
 
     def test_a_source_that_did_not_answer_is_left_out(self):
         picked, counts = self._counts(None, None, self.OPENALEX)
@@ -440,60 +393,208 @@ class TestMetadataCitationCounts:
         assert self._counts(CROSSREF_WORK, None, uncited)[1] == {"crossref": 37, "openalex": 0}
 
 
+class TestMetadataIsOfThePaperAskedFor:
+    """
+    Another paper's record is no evidence about this one.
+
+    `metadata` took whatever each source answered. If Semantic Scholar gave the record of
+    another DOI, its count stood in `citation_counts`, and a claim of it passed.
+    """
+
+    DOI = "10.1371/journal.pcbi.1009041"
+
+    def _metadata(self, *answers, doi: str = DOI) -> dict:
+        """Run `cmd_metadata` on CrossRef's, Semantic Scholar's, and OpenAlex's answers."""
+        with patch.object(lit_search, "_safe_get", side_effect=answers):
+            return lit_search.cmd_metadata(doi, MagicMock())
+
+    @pytest.mark.parametrize("at", [0, 1, 2], ids=["crossref", "s2", "openalex"])
+    def test_a_record_of_another_doi_is_left_out(self, at, caplog):
+        other = "10.9999/another"
+        answers = [CROSSREF_WORK, S2_PAPER, OPENALEX_WORK]
+        answers[at] = [
+            {"message": {**CROSSREF_WORK["message"], "DOI": other, "is-referenced-by-count": 900}},
+            {**S2_PAPER, "externalIds": {"DOI": other}, "citationCount": 900},
+            {**OPENALEX_WORK, "doi": f"https://doi.org/{other}", "cited_by_count": 900},
+        ][at]
+        record = self._metadata(*answers)
+        name = ["crossref", "s2", "openalex"][at]
+        assert name not in record["sources"] and name not in record["citation_counts"]
+        assert 900 not in record["citation_counts"].values()
+        assert record["doi"].lower() == self.DOI
+        assert f"{name} answered with the record of another paper" in caplog.text
+        assert other in caplog.text
+
+    def test_the_same_doi_in_another_form_is_the_same_paper(self, caplog):
+        shouted = {**S2_PAPER, "externalIds": {"DOI": self.DOI.upper()}}
+        for asked in (self.DOI, f"https://doi.org/{self.DOI}", f"doi:{self.DOI.upper()}"):
+            record = self._metadata(CROSSREF_WORK, shouted, OPENALEX_WORK, doi=asked)
+            assert record["sources"] == ["crossref", "s2", "openalex"], asked
+        assert "another paper" not in caplog.text
+
+    @pytest.mark.parametrize(
+        "ids", [None, {}, {"DOI": None}, {"DOI": " "}, {"CorpusId": 5}, "none"]
+    )
+    def test_a_record_that_names_no_doi_is_taken(self, ids):
+        record = self._metadata(CROSSREF_WORK, {**S2_PAPER, "externalIds": ids}, None)
+        assert record["sources"] == ["crossref", "s2"]
+
+    PREPRINT = "10.48550/arXiv.2602.06718"
+
+    @pytest.mark.parametrize("openalex", [True, False], ids=["with-openalex", "without"])
+    def test_a_preprint_does_not_get_its_published_papers_record(self, openalex):
+        """Semantic Scholar keeps one record for both, whose title and authors can differ."""
+        ids = {"DOI": "10.5555/published", "ArXiv": "2602.06718"}
+        published = {**S2_PAPER, "title": "As published", "externalIds": ids}
+        exact = {**OPENALEX_WORK, "doi": f"https://doi.org/{self.PREPRINT}", "display_name": "P"}
+        agency = {"title": "P", "doi": self.PREPRINT}
+        with patch.object(lit_search, "_agency_record", return_value=agency):
+            record = self._metadata(
+                None, published, exact if openalex else None, doi=f"https://doi.org/{self.PREPRINT}"
+            )
+        assert (record["title"], record["doi"]) == ("P", self.PREPRINT)
+        assert "s2" not in record["sources"] and "s2" not in record["citation_counts"]
+
+    @pytest.mark.parametrize(
+        ("version", "arxiv", "taken"),
+        [
+            ("", "2602.06718", True),
+            ("", "2602.06718v3", True),
+            ("v2", "2602.06718", True),
+            ("v2", "2602.06718V2", True),
+            ("v2", "2602.06718v3", False),  # authors and dates can differ between versions
+            ("", "2602.06719", False),
+            ("", None, True),
+        ],
+    )
+    def test_without_a_doi_the_arxiv_identifier_tells(self, version, arxiv, taken):
+        record = {**S2_PAPER, "externalIds": {"ArXiv": arxiv}}
+        with patch.object(lit_search, "_agency_record", return_value={"title": "P"}):
+            for asked in (self.PREPRINT + version, (self.PREPRINT + version).upper()):
+                sources = self._metadata(None, record, None, doi=asked)["sources"]
+                assert ("s2" in sources) == taken, asked
+            assert "s2" in self._metadata(None, record, None)["sources"]  # another kind of DOI
+
+    @pytest.mark.parametrize(
+        ("asked", "link", "taken"),
+        [
+            ("10.1000/a#b", "https://doi.org/10.1000/a%23b", True),
+            ("10.1000/a%23b", "https://doi.org/10.1000/a%23b", False),
+            ("10.1000/a%23b", "https://doi.org/10.1000/a%2523b", True),
+            ("https://doi.org/10.1000/a%23b", "https://doi.org/10.1000/a%23b", True),
+            ("10.1000/a", "https://doi.org/10.1000/%FF", False),
+        ],
+    )
+    def test_a_link_is_decoded_once_before_it_is_compared(self, asked, link, taken):
+        work = {**OPENALEX_WORK, "doi": link}
+        with patch.object(lit_search, "_agency_record", return_value={"title": "P"}):
+            record = self._metadata(None, None, work, doi=asked)
+        assert ("openalex" in record["sources"]) == taken
+        if taken:
+            assert record["doi"] == lit_search._bare_doi(asked)
+
+    @pytest.mark.parametrize(
+        "command",
+        ["cmd_metadata", "cmd_references", "cmd_citations", "cmd_openalex_cited_by", "cmd_bibtex"],
+    )
+    def test_every_source_is_asked_for_the_name_and_not_the_link(self, command):
+        """A link was put into the addresses as it stood, so nobody knew the paper."""
+        paths: list[str] = []
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            paths.append(request.url.raw_path.decode())  # with the query, which names the paper
+            return httpx.Response(404)
+
+        client = httpx.Client(transport=httpx.MockTransport(answer))
+        seen = []
+        for asked in ("10.1000/a#b", "https://doi.org/10.1000/a%23b", "doi:10.1000/a%23b"):
+            paths.clear()
+            with (
+                patch.object(lit_search, "_rate_limit"),
+                patch.object(lit_search, "_agency_record", return_value=None),
+            ):
+                run = getattr(lit_search, command)
+                run([asked] if command == "cmd_bibtex" else asked, client)
+            assert paths and all("a%23b" in path and "doi.org" not in path for path in paths)
+            seen.append(list(paths))
+        assert seen[0] == seen[1] == seen[2]
+
+    @pytest.mark.parametrize("asked", ["https://doi.org/%FF", "  ", "https://doi.org/"])
+    def test_what_names_no_doi_is_an_error_and_asks_no_one(self, asked):
+        with patch.object(lit_search, "_safe_get") as get:
+            assert "error" in lit_search.cmd_metadata(asked, MagicMock())
+        assert not get.called
+
+    def test_with_only_another_papers_records_doi_org_is_asked(self):
+        other = {**S2_PAPER, "externalIds": {"DOI": "10.9999/another"}}
+        agency = {"title": "T", "doi": self.DOI}
+        with patch.object(lit_search, "_agency_record", return_value=agency) as asked:
+            record = self._metadata(None, other, None)
+        assert asked.called and record["citation_counts"] == {}
+
+    @pytest.mark.parametrize(
+        "empty", [{"message": None}, {"message": "busy"}, {"message": []}, {"message": {}}]
+    )
+    def test_an_answer_without_a_record_does_not_stop_the_lookup(self, empty):
+        record = self._metadata(empty, {"paperId": None}, {**OPENALEX_WORK})
+        assert record["sources"] == ["openalex"]
+
+    @pytest.mark.parametrize("odd", [True, -1, 12.0, "12", None, [12]], ids=repr)
+    def test_a_count_that_is_no_count_is_no_evidence(self, odd):
+        answers = (
+            {"message": {**CROSSREF_WORK["message"], "is-referenced-by-count": odd}},
+            {**S2_PAPER, "citationCount": odd},
+            {**OPENALEX_WORK, "cited_by_count": odd},
+        )
+        record = self._metadata(*answers)
+        assert record["citation_counts"] == {} and record["citation_count"] is None
+
+
 class TestYears:
     """
-    A paper's year is that of its printed issue, and `metadata` gives the online year too.
+    A paper's year is that of its printed issue, and an earlier online year is given beside it.
 
     Many papers are online a year or more before their issue. The issue's year goes with the
     volume and pages, so it is the one to cite. Other indexes often give the online year, and
     a verifier that knew only one of them called the other an error.
     """
 
+    S2 = {"paperId": "p", "title": "T", "externalIds": {"DOI": "10.1234/x"}}
+    OPENALEX = {"id": "https://openalex.org/W1", "doi": "https://doi.org/10.1234/x"}
+
     @staticmethod
-    def _record(**dates: object) -> dict:
-        """What `_normalise_crossref` makes of a record with these dates, by field name."""
+    def _years(**dates: object) -> tuple:
+        """The two years that `_normalise_crossref` makes of these dates, given by field name."""
         raw = {field.replace("_", "-"): {"date-parts": value} for field, value in dates.items()}
-        return lit_search._normalise_crossref(raw)
+        record = lit_search._normalise_crossref(raw)
+        return record["year"], record["year_online"]
 
-    @staticmethod
-    def _metadata(*answers) -> dict:
-        """Run `cmd_metadata` on CrossRef's, Semantic Scholar's, and OpenAlex's answers."""
-        with patch.object(lit_search, "_safe_get", side_effect=answers):
-            return lit_search.cmd_metadata("10.1371/journal.pcbi.1009041", MagicMock())
+    def test_the_issues_year_comes_first_and_the_earlier_one_is_given(self):
+        dates = {"published_print": [[2025, 4]], "published_online": [[2024, 10, 3]]}
+        assert self._years(**dates, issued=[[2024, 10, 3]]) == (2025, 2024)
 
-    def test_the_issues_year_comes_first_and_both_are_given(self):
-        record = self._record(
-            published_print=[[2025, 4]], published_online=[[2024, 10, 3]], issued=[[2024, 10, 3]]
-        )
-        assert (record["year"], record["year_print"], record["year_online"]) == (2025, 2025, 2024)
-
-    def test_the_year_that_a_back_issue_was_digitised_is_left_out(self):
-        """Printed in 1998 and put online in 2010: nobody should cite it as 2010."""
-        record = self._record(
-            published_print=[[1998, 6]], published_online=[[2010, 1]], issued=[[1998, 6]]
-        )
-        assert (record["year"], record["year_print"], record["year_online"]) == (1998, 1998, None)
-
-    def test_a_record_through_doi_org_has_both_years_too(self):
-        dates = {"published-print": [[2022, 2]], "published-online": [[2020, 12]]}
-        raw = {"title": "T", **{k: {"date-parts": v} for k, v in dates.items()}}
-        record = lit_search._normalise_csl(raw, "10.1234/x")
-        assert (record["year"], record["year_print"], record["year_online"]) == (2022, 2022, 2020)
+    @pytest.mark.parametrize("online", [[1999, 1], [2010, 1], [1998, 2]], ids=str)
+    def test_an_online_year_that_is_not_earlier_is_left_out(self, online):
+        """Printed in 1998 and digitised in 2010: nobody should cite it as 2010."""
+        dates = {"published_print": [[1998, 6]], "published_online": [online]}
+        assert self._years(**dates, issued=[[1998, 6]]) == (1998, None)
 
     def test_a_journal_that_is_only_online_has_the_one_year(self):
-        record = self._record(published_online=[[2022, 5]], issued=[[2022, 5]])
-        assert (record["year"], record["year_print"], record["year_online"]) == (2022, None, 2022)
+        assert self._years(published_online=[[2022, 5]], issued=[[2021, 5]]) == (2022, None)
 
     def test_a_record_with_only_issued_keeps_its_year(self):
-        record = self._record(issued=[[2026]])
-        assert (record["year"], record["year_print"], record["year_online"]) == (2026, None, None)
+        assert self._years(issued=[[2026]]) == (2026, None)
 
     @pytest.mark.parametrize(
-        "broken", [[[None]], [[]], [], None, [None], [2019], "2019", [["n.d."]], [[0]]], ids=repr
+        "broken",
+        [[[None]], [[]], [], None, [None], [2019], "2019", [["n.d."]], [[0]], [[20245]]]
+        + [[["20245"]], [["2024-10"]], [[True]], [[2024.0]], [[1399]], [[2101]]],
+        ids=repr,
     )
     def test_an_unreadable_date_gives_way_to_the_next(self, broken):
-        record = self._record(published_print=broken, published_online=broken, issued=[[2020, 1]])
-        assert (record["year"], record["year_print"], record["year_online"]) == (2020, None, None)
+        """A year of five digits is an error, and no reason to take the first four."""
+        dates = {"published_print": broken, "published_online": broken}
+        assert self._years(**dates, issued=[[2020, 1]]) == (2020, None)
 
     @pytest.mark.parametrize(
         ("parts", "expected"),
@@ -503,144 +604,40 @@ class TestYears:
             ([[2025, None]], (2025, None)),
             ([[2025, 13]], (2025, None)),
             ([[2025, 0]], (2025, None)),
+            ([[2025, 12]], (2025, 12)),
+            ([[2025, 1]], (2025, 1)),
         ],
     )
     def test_a_date_is_read_as_far_as_it_goes(self, parts, expected):
         assert lit_search._crossref_date({"issued": {"date-parts": parts}}, "issued") == expected
 
-    def test_metadata_gives_each_sources_year(self):
-        dates = {
-            "published-print": {"date-parts": [[2022, 2]]},
-            "published-online": {"date-parts": [[2020, 12]]},
-            "issued": {"date-parts": [[2020, 12]]},
-        }
-        work = {**CROSSREF_WORK["message"], **dates}
-        record = self._metadata({"message": work}, {**S2_PAPER, "year": 2020}, OPENALEX_WORK)
-        assert (record["year"], record["year_print"], record["year_online"]) == (2022, 2022, 2020)
-        assert record["year_by_source"] == {"crossref": 2022, "s2": 2020, "openalex": 2021}
-
-    def test_merged_records_take_the_issues_year_in_any_order(self):
-        """`search`, `references`, and `citations` have to agree with `metadata`."""
-        crossref = {"year": 2025, "year_print": 2025, "year_online": 2024, "source": "crossref"}
-        records = [
-            {"doi": "10.1234/x", **crossref},
-            {"doi": "10.1234/x", "year": 2024, "source": "s2"},
-            {"doi": "10.1234/x", "year": 2023, "source": "openalex"},
-        ]
-        for order in itertools.permutations(records):
-            merged = lit_search._deduplicate(list(order))[0]
-            assert (merged["year"], merged["year_online"]) == (2025, 2024)
-
-    def test_metadata_uses_the_same_rule_as_the_merged_records(self):
-        record = self._metadata(None, {**S2_PAPER, "year": 2024}, {**OPENALEX_WORK})
-        assert record["year"] == min(2024, OPENALEX_WORK["publication_year"]) == 2021
-
-    def test_without_an_issue_the_order_of_the_records_does_not_matter(self):
-        online = {"doi": "10.1234/x", "year": 2025, "year_online": 2025, "source": "crossref"}
-        records = [
-            {"doi": "10.1234/x", "year": year, "source": source}
-            for year, source in ((2024, "s2"), (2026, "openalex"))
-        ]
-        for order in itertools.permutations(records):
-            assert lit_search._deduplicate(list(order))[0]["year"] == 2024
-        for order in itertools.permutations([*records, online]):
-            assert lit_search._deduplicate(list(order))[0]["year"] == 2025
-
-    def test_a_source_without_a_year_is_left_out(self):
-        undated = {**OPENALEX_WORK, "publication_year": None}
-        assert self._metadata(None, S2_PAPER, undated)["year_by_source"] == {"s2": 2021}
-
-    def test_a_record_through_doi_org_gives_its_own_year(self):
-        agency = {"title": "T", "doi": "10.1234/x", "year": 2026, "citation_count": None}
-        with patch.object(lit_search, "_agency_record", return_value=agency):
-            record = self._metadata(None, None, None)
-        assert record["year_by_source"] == {lit_search.DOI_CSL_SOURCE: 2026}
-
-
-class TestSourcesUnanswered:
-    """
-    `metadata` names the sources that didn't answer.
-
-    The scout reports the largest count of the three. If the source that gave it is silent when
-    the verifier asks, a sound count looks too high, and only this tells the verifier why.
-    """
-
     @staticmethod
-    def _metadata(statuses: dict[str, int]) -> dict:
-        """Run `cmd_metadata` with each host answering with the given HTTP status."""
-        bodies = {
-            lit_search.CROSSREF_HOST: CROSSREF_WORK,
-            lit_search._host_of(lit_search.S2_BASE): S2_PAPER,
-            lit_search._host_of(lit_search.OPENALEX_BASE): OPENALEX_WORK,
-        }
-
-        def answer(request: httpx.Request) -> httpx.Response:
-            status = statuses.get(request.url.host, 200)
-            return httpx.Response(status, json=bodies[request.url.host] if status == 200 else {})
-
-        client = httpx.Client(transport=httpx.MockTransport(answer))
-        with patch.object(lit_search, "_rate_limit"), patch("time.sleep"):
-            return lit_search.cmd_metadata("10.1371/journal.pcbi.1009041", client)
-
-    def test_nothing_is_named_when_all_answer(self):
-        assert self._metadata({})["sources_unanswered"] == []
-
-    @pytest.mark.parametrize("status", [429, 500, 503, 401, 403, 400])
-    def test_a_source_that_gave_no_usable_answer_is_named(self, status):
-        record = self._metadata({lit_search._host_of(lit_search.S2_BASE): status})
-        assert record["sources_unanswered"] == ["s2"]
-        assert "s2" not in record["citation_counts"]
-
-    def test_having_no_such_paper_is_an_answer(self):
-        record = self._metadata({lit_search._host_of(lit_search.S2_BASE): 404})
-        assert record["sources_unanswered"] == []
-
-    def test_every_source_can_be_the_silent_one(self):
-        hosts = {
-            "crossref": lit_search.CROSSREF_HOST,
-            "s2": lit_search._host_of(lit_search.S2_BASE),
-            "openalex": lit_search._host_of(lit_search.OPENALEX_BASE),
-        }
-        for name, host in hosts.items():
-            assert self._metadata({host: 503})["sources_unanswered"] == [name]
-
-    @pytest.mark.parametrize("body", [{}, {"error": "busy"}])
-    @pytest.mark.parametrize(("at", "name"), [(0, "crossref"), (1, "s2"), (2, "openalex")])
-    def test_an_answer_without_a_record_is_no_answer(self, body, at, name):
-        """HTTP 200 and an apology says nothing about the paper."""
-        answers = [CROSSREF_WORK, S2_PAPER, OPENALEX_WORK]
-        answers[at] = body
+    def _metadata(*answers) -> dict:
+        """Run `cmd_metadata` on CrossRef's, Semantic Scholar's, and OpenAlex's answers."""
         with patch.object(lit_search, "_safe_get", side_effect=answers):
-            record = lit_search.cmd_metadata("10.1371/journal.pcbi.1009041", MagicMock())
-        assert record["sources_unanswered"] == [name]
+            return lit_search.cmd_metadata("10.1234/x", MagicMock())
 
-    @pytest.mark.parametrize("answer", [b"<html>busy</html>", b"[1, 2]", b'"text"'])
-    def test_something_that_is_no_json_object_is_no_answer(self, answer):
-        silent: list[str] = []
-        reply = httpx.MockTransport(lambda request: httpx.Response(200, content=answer))
-        with patch.object(lit_search, "_rate_limit"):
-            client = httpx.Client(transport=reply)
-            assert lit_search._safe_get(client, "https://x.org", "s2", unanswered=silent) is None
-        assert silent == ["s2"]
+    def test_metadata_gives_both_whatever_the_other_sources_say(self):
+        dates = {
+            "published-print": {"date-parts": [[2025, 4]]},
+            "published-online": {"date-parts": [[2024, 10]]},
+        }
+        record = self._metadata(
+            {"message": {"title": ["T"], "DOI": "10.1234/x", **dates}},
+            {**self.S2, "year": 2024},
+            {**self.OPENALEX, "publication_year": 2024},
+        )
+        assert (record["year"], record["year_online"]) == (2025, 2024)
+        assert record["sources"] == ["crossref", "s2", "openalex"]
 
-    def test_a_lost_connection_is_no_answer(self):
-        def refuse(url, **kwargs):
-            raise httpx.ConnectError("refused")
-
-        silent: list[str] = []
-        client = MagicMock()
-        client.get.side_effect = refuse
-        with patch.object(lit_search, "_rate_limit"), patch("time.sleep"):
-            assert lit_search._safe_get(client, "https://x.org", "s2", unanswered=silent) is None
-        assert silent == ["s2"]
-
-    def test_a_record_through_doi_org_names_them_too(self):
-        silent = {host: 503 for host in (lit_search.CROSSREF_HOST,)}
-        silent |= {lit_search._host_of(lit_search.S2_BASE): 429}
-        silent |= {lit_search._host_of(lit_search.OPENALEX_BASE): 404}
-        agency = {"title": "T", "doi": "10.1234/x", "year": 2026}
-        with patch.object(lit_search, "_agency_record", return_value=agency):
-            assert self._metadata(silent)["sources_unanswered"] == ["crossref", "s2"]
+    def test_without_crossrefs_years_the_order_of_the_sources_stands(self):
+        """As in 0.6.0: Semantic Scholar's year, then OpenAlex's, and no second one."""
+        record = self._metadata(
+            {"message": {"title": ["T"], "DOI": "10.1234/x"}},
+            {**self.S2, "year": 2023},
+            {**self.OPENALEX, "publication_year": 2024},
+        )
+        assert (record["year"], record["year_online"]) == (2023, None)
 
 
 class TestReferences:
@@ -1163,11 +1160,16 @@ SAMPLE_BIBTEX = (
 
 
 @pytest.fixture(autouse=True)
-def no_issue_dates(request, monkeypatch):
+def _no_issue_dates(request, monkeypatch):
     """The BibTeX tests below are about the records. `TestBibtexIssueYear` is about the dates."""
+
+    def nothing_to_say(dois, client):
+        keys = [lit_search._doi_key(lit_search._bare_doi(doi) or doi) for doi in dois]
+        return dict.fromkeys(keys, (None, None, None)), []
+
     name = getattr(request.cls, "__name__", "")
     if name.startswith("TestBibtex") and name != "TestBibtexIssueYear":
-        monkeypatch.setattr(lit_search, "_issue_dates", lambda dois, client: ({}, []))
+        monkeypatch.setattr(lit_search, "_issue_dates", nothing_to_say)
 
 
 class TestBibtexIssueYear:
@@ -1230,7 +1232,7 @@ class TestBibtexIssueYear:
             "author={L{\\'o}pez, J. and {World Health Organization}}, volume={32}, month=oct, "
             "year={2024}, url={http://dx.doi.org/10.1234/ABC} }"
         )
-        before, _ = self._bibtex([], entry=entry)
+        before, _ = self._bibtex([self._dates(None, [2024, 10])], entry=entry)
         after, _ = self._bibtex([self._dates([2025, 4], [2024, 10])], entry=entry)
         redated = before.replace("{October}", "{April}").replace("year = {2024}", "year = {2025}")
         assert after.split("\n", 1)[1] == redated and "{DNA}" in after
@@ -1277,6 +1279,46 @@ class TestBibtexIssueYear:
             found, unchecked = lit_search._issue_dates(dois, MagicMock())
         assert found == {dois[-1]: (2025, 4, 2024)} and unchecked == dois[:-1]
 
+    def test_a_full_date_goes_too_since_it_would_contradict_the_year(self):
+        entry = self.ENTRY.replace("month=oct", "date={2024-10-03}")
+        text, _ = self._bibtex([self._dates([2025, 4], [2024, 10])], entry=entry)
+        assert "2024-10-03" not in text and "year = {2025}" in text and "{April}" in text
+
+    def test_a_paper_that_the_answer_leaves_out_is_named(self, caplog):
+        """CrossRef gave its entry, so it knows the paper and should have given its dates."""
+        text, _ = self._bibtex([])
+        assert text.startswith("% NOT CHECKED:") and "10.1234/abc" in text.split("\n")[0]
+        assert "the years of 1 entries were not checked" in caplog.text
+
+    def test_an_entry_from_doi_org_is_named_if_crossref_was_down(self):
+        """Nobody knows then whether its year is the issue's."""
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            down = request.url.host == lit_search.CROSSREF_HOST
+            return httpx.Response(503) if down else httpx.Response(200, text=self.ENTRY)
+
+        client = httpx.Client(transport=httpx.MockTransport(answer))
+        with patch.object(lit_search, "_rate_limit"), patch("time.sleep"):
+            text = lit_search.cmd_bibtex(["10.1234/abc"], client)
+        assert "@article{Smith_2024," in text
+        assert text.startswith("% NOT CHECKED:") and "10.1234/abc" in text.split("\n")[0]
+
+    def test_a_paper_of_another_registry_is_not_named(self, caplog):
+        """CrossRef has no dates for it, and its entry has no issue to be wrong about."""
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/works":
+                return httpx.Response(200, json={"message": {"items": []}})
+            if request.url.host == lit_search.CROSSREF_HOST:
+                return httpx.Response(404)
+            return httpx.Response(200, text="@misc{Data_2024, title={A dataset}, year={2024}}")
+
+        client = httpx.Client(transport=httpx.MockTransport(answer))
+        with patch.object(lit_search, "_rate_limit"):
+            text = lit_search.cmd_bibtex(["10.5281/zenodo.1"], client)
+        assert "Data_2024" in text and "NOT CHECKED" not in text
+        assert "not checked" not in caplog.text
+
     def test_many_papers_take_few_requests(self):
         dois = [f"10.1234/{n}" for n in range(lit_search._DATES_AT_ONCE + 5)]
         _, asked = self._bibtex([], dois=[*dois, "10.1234/a,b"])
@@ -1287,9 +1329,32 @@ class TestBibtexIssueYear:
         fields = {r.url.params["select"] for r in dates}
         assert fields == {"DOI,published-print,published-online"}
 
-    def test_a_paper_that_cannot_be_asked_about_is_named(self):
-        text, _ = self._bibtex([], dois=["10.1234/a,b"])
-        assert text.startswith("% NOT CHECKED:") and "10.1234/a,b" in text.split("\n")[0]
+    @pytest.mark.parametrize("asked", ["10.1234/a,b", "https://doi.org/10.1234/a%2Cb"])
+    def test_a_paper_that_cannot_be_asked_about_is_named(self, asked):
+        entry = self.ENTRY.replace("10.1234/ABC", "10.1234/a,b")
+        text, requests = self._bibtex([], dois=[asked], entry=entry)
+        assert text.startswith("% NOT CHECKED:") and asked in text.split("\n")[0]
+        assert not any(request.url.path == "/works" for request in requests)
+
+    def test_the_entry_of_another_paper_is_not_taken(self):
+        entry = self.ENTRY.replace("10.1234/ABC", "10.9999/another")
+        text, requests = self._bibtex([self._dates([2025, 4], [2024, 10])], entry=entry)
+        assert text.startswith("% FAILED: 10.1234/abc") and "@article" not in text
+        assert text.count("the record of another paper (10.9999/another)") == 2
+        assert [request.url.host for request in requests][-1] == "doi.org"  # asked as well
+
+    @pytest.mark.parametrize(
+        ("asked", "written"),
+        [
+            ("10.1234/a_b", "10.1234/a\\_b"),
+            ("10.1234/a_b", "https://doi.org/10.1234/A_B"),
+            ("10.1234/a<b>c", "10.1234/a<b>c"),
+        ],
+    )
+    def test_the_same_doi_written_otherwise_is_the_same_paper(self, asked, written):
+        entry = self.ENTRY.replace("10.1234/ABC", written)
+        text, _ = self._bibtex([{"DOI": asked}], dois=[asked], entry=entry)
+        assert "@article{Smith_2024," in text and "%" not in text
 
 
 class TestBibtex:

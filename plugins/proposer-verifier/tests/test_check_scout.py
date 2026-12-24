@@ -205,15 +205,6 @@ def test_the_table_shows_what_is_claimed(old: str, new: str, category: str) -> N
     assert f"row 2 doesn't show the {category} that is claimed" in draft_problems(text)
 
 
-def test_a_row_may_show_the_online_year_beside_the_issues() -> None:
-    """The claim is about the first of the two, and nothing but that form is let through."""
-    shown = "Ash & Birch (2020; online 2019)"
-    assert draft_problems(draft().replace("Ash & Birch (2020) |", f"{shown} |")) == ""
-    for wrong in ("(2019; online 2020)", "(2020; 2019)", "(2020; online)", "(2020; print 2019)"):
-        text = draft().replace("Ash & Birch (2020) |", f"Ash & Birch {wrong} |")
-        assert "year" in draft_problems(text), wrong
-
-
 def test_formatting_is_not_a_difference() -> None:
     marked = table_row(2).replace("A \\| B", "**A  \\| b**").replace("| 7 |", "| `7` |")
     assert draft_problems(draft().replace(table_row(2), marked)) == ""
@@ -385,41 +376,6 @@ def test_the_corrected_table_does_what_the_verdicts_say(category: str, old: str,
     for shown in (table(3), fixed):
         text = with_tables(table(3), shown, _with_status(category, "partial"))
         assert report_problems(text) == ""
-
-
-TWO_YEARS = "Ash & Birch (2020; online 2019)"
-
-
-@pytest.mark.parametrize(
-    ("status", "corrected", "problem"),
-    [
-        ("pass", TWO_YEARS, ""),
-        ("unverifiable", TWO_YEARS, ""),
-        ("pass", "Ash & Birch (2020; online 1919)", "shows another year"),
-        ("pass", "Ash & Birch (2020)", "shows another year"),
-        ("fail", "Ash & Birch (2020; online 2018)", ""),
-        ("fail", "Ash & Birch (2020)", ""),
-        ("fail", "Ash & Birch (2021; online 2019)", ""),
-        ("fail", TWO_YEARS, "still shows the year that failed"),
-    ],
-)
-def test_a_verdict_on_a_row_with_two_years_covers_both(
-    status: str, corrected: str, problem: str
-) -> None:
-    """A wrong online year has to be correctable, and a right one can't change unseen."""
-    drafted = draft().replace("| Ash & Birch (2020) |", f"| {TWO_YEARS} |", 1)
-    text = report(
-        verdicts=[
-            verdict(of, status if of["claim_id"] == "10.1234-p1-year" else "pass")
-            for of in claims_for(3)
-        ]
-    )
-    first, second = text.split("## Corrected findings table")
-    first = first.replace("| Ash & Birch (2020) |", f"| {TWO_YEARS} |", 1)
-    second = second.replace("| Ash & Birch (2020) |", f"| {corrected} |", 1)
-    text = f"{first}## Corrected findings table{second}"
-    found = "\n".join(check_scout.check_report(text, drafted, claims_for(3))[1])
-    assert (problem in found) if problem else found == ""
 
 
 def test_a_reworded_section_is_mentioned_but_does_not_fail(tmp_path: Path, capsys) -> None:
