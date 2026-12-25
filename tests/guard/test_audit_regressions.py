@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 from conftest import (
+    ENGINE,
     PERSON,
     PRIVATE_IP,
     PRIVATE_NAME,
@@ -415,8 +416,6 @@ def test_l6_doctor_treats_test_mode_as_a_problem(sandbox):
 
 
 def test_l7_relative_home_is_made_absolute(sandbox, tmp_path):
-    from conftest import ENGINE
-
     relative = "relative-guard-home"
     result = subprocess.run(
         [
