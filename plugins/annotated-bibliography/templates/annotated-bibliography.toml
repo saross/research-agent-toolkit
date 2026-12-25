@@ -1,0 +1,49 @@
+# Settings for the annotated-bibliography plugin. Paths start at this file's folder.
+
+# The BibTeX file. Every entry in it gets an entry in the annotated bibliography.
+bibliography = "references.bib"
+
+# Where the entries go.
+output = "annotated-bibliography"
+
+# How to write, for example "UK English". Leave it out to let the agents decide.
+# language = "UK English"
+
+# Which Claude model the agents use: opus, sonnet, or haiku.
+# model = "opus"
+
+# Whether a fourth agent reads the corrected parts once more. Without it nobody does, and the entry
+# says so.
+# reread = true
+
+[paper]
+# What the citing paper asks, argues, and rests on. The agents judge what matters in a source by
+# this, and it is all they know of the paper. A paragraph of 100 to 250 words works well.
+description = """
+"""
+
+# The groups that sources fall into, such as the strands of a literature review. The first entry
+# you would look for should tell you which one it is in.
+clusters = [
+]
+
+# The paper's authors. A source by one of them is checked harder for flattery.
+# authors = ["Given Family"]
+
+[sources]
+# Give one of these two.
+#
+# A folder with a PDF (or a saved web page) for each source, named by its citekey: smith2020.pdf
+folder = "papers"
+
+# Or a collection in Zotero on this computer, by name, or by path: "Parent / Child"
+# zotero_collection = "My paper"
+# If two libraries have one of that name, say which library:
+# zotero_library = "My Library"
+# If Zotero's data isn't in ~/Zotero:
+# zotero_data = "~/Zotero"
+
+# The file of a source that has several, or that can't be found by itself: a path, or the key of the
+# attachment in Zotero (the name of its folder in Zotero's storage).
+# [sources.files]
+# smith2020 = "ABCD2345"

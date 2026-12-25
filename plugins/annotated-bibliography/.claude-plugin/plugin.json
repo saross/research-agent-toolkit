@@ -1,0 +1,28 @@
+{
+  "name": "annotated-bibliography",
+  "displayName": "Annotated bibliography",
+  "version": "0.1.0",
+  "description": "An annotated bibliography written for the paper you are working on, with every quotation checked word for word against its source by a program. For each source, one agent drafts, a second in a fresh context checks that the source supports what the draft says, a third corrects, and a fourth reads the corrections once more. Sources come from a folder of PDFs or a Zotero collection.",
+  "author": {
+    "name": "Shawn Ross",
+    "url": "https://github.com/saross"
+  },
+  "repository": "https://github.com/saross/research-agent-toolkit",
+  "license": "Apache-2.0",
+  "mcpServers": {
+    "annobib": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/annobib",
+      "args": [
+        "serve"
+      ]
+    }
+  },
+  "keywords": [
+    "bibliography",
+    "annotation",
+    "quotations",
+    "verification",
+    "zotero",
+    "literature-review"
+  ]
+}

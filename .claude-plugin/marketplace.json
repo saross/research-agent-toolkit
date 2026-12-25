@@ -54,6 +54,12 @@
       "source": "./plugins/session-continuity",
       "description": "Carries working state from one session to the next: a session-close ritual with a continuity log and a resume prompt, numbered working notes, and a session-start status.",
       "category": "productivity"
+    },
+    {
+      "name": "annotated-bibliography",
+      "source": "./plugins/annotated-bibliography",
+      "description": "An annotated bibliography written for one paper, with every quotation checked word for word against its source by a program, and every reading checked by a second agent. Sources come from a folder of PDFs or a Zotero collection.",
+      "category": "research"
     }
   ],
   "renames": {

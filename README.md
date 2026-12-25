@@ -16,6 +16,7 @@ rewritten for release so that they run without the author's private set-up. Expe
 | Part | What it does |
 | --- | --- |
 | [`plugins/proposer-verifier`](plugins/proposer-verifier) | Proposer and verifier agent pairs: literature scouting with citation chaining, prior-art discovery, and dataset profiling. A second agent, in a fresh context, re-checks the first one's factual claims against authoritative sources: each row of a findings table (authors, title, DOI, citations; repositories and packages), and each key figure of a data profile. The literature scout's narrative synthesis is not verified |
+| [`plugins/annotated-bibliography`](plugins/annotated-bibliography) | An annotated bibliography written for the paper you are working on. For each source one agent drafts, a second checks the draft against the source, a third corrects it, and a fourth reads the corrections once more. A program checks every quotation word for word against the source's text |
 | [`plugins/research-gates`](plugins/research-gates) | Checkpoints: statistical power before scaling up (`phase-gate`), configuration audits before paid runs (`audit-config`), reviews of unattended pipelines (`pre-run-review`), implementation reviews (`review-implementation`), and two-lens code audits (`code-audit`) |
 | [`plugins/prompt-hardening`](plugins/prompt-hardening) | `improve-prompt`: strengthens a prompt against the model stopping at good enough |
 | [`plugins/house-style`](plugins/house-style) | Drafting discipline that loads your own register before any prose is touched: academic prose (`academic-prose`) and email (`draft-email`, which drafts, and sends only the exact text you have approved). And `review-paper`, a panel of fresh-context reviewers for LaTeX paper drafts, constructive or adversarial, whose verdict is computed from the severity of the findings and never taken from any reviewer's opinion |
@@ -34,6 +35,7 @@ In Claude Code, add this repository as a plugin marketplace, then install the pl
 ```text
 /plugin marketplace add saross/research-agent-toolkit
 /plugin install proposer-verifier@research-agent-toolkit
+/plugin install annotated-bibliography@research-agent-toolkit
 /plugin install research-gates@research-agent-toolkit
 /plugin install prompt-hardening@research-agent-toolkit
 /plugin install house-style@research-agent-toolkit
@@ -57,8 +59,8 @@ included, and drops the old install. Commands and agents are now `/proposer-veri
 - A current Claude Code. These instructions were tested on 2.1.322. Moving from
   `verification-agents` needs 2.1.193 or later, and the shell form of `claude plugin configure`
   needs 2.1.285 or later.
-- The `proposer-verifier` helper scripts need [`uv`](https://docs.astral.sh/uv/), which installs
-  their Python dependencies on first use.
+- The `proposer-verifier` and `annotated-bibliography` helper scripts need
+  [`uv`](https://docs.astral.sh/uv/), which installs their Python dependencies on first use.
 - The prior-art scout works best with the GitHub CLI, `gh`, signed in.
 - Optionally, set `LIT_SCOUT_MAILTO` to your own email address. Scholarly APIs give identified
   callers higher rate limits. The literature scout also uses two free keys if they are set,
