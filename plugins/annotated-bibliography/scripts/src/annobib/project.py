@@ -33,7 +33,7 @@ from . import entries
 from .bibtex import read_bibliography
 from .matching import for_matching
 from .pages import about, take_out, write_whole
-from .readable import Reading, judge
+from .readable import Reading, judge, named
 from .render import INDEX, WITHDRAWN, Finished, render_entry, render_index
 from .settings import ProblemError, Settings, find_settings, read_settings
 from .sources import find_sources, safe_name, title_key
@@ -174,11 +174,12 @@ class Project:
             return Reading(0, 0, snapshot["fault"], ())
         found = judge(snapshot["pages"], self.bibliography[citekey].get("doi", ""))
         cautions = list(found.cautions)
-        if raised := [str(p["page_index"]) for p in snapshot["pages"] if p.get("raised")]:
+        if raised := [p["page_index"] for p in snapshot["pages"] if p.get("raised")]:
             cautions.insert(
                 0,
-                f"On page_index {', '.join(raised)}, a raised digit after a number is written "
-                "with ^. It is a power (10^9), or the mark of a note after the number (2013^8).",
+                f"On {named(raised)}, a caret (^) flags a possible raised digit "
+                "after a number, or after its full stop or comma. It can be a power (10^9), the "
+                "mark of a note (2013^8), or something misread. Look at the page before using it.",
             )
         if snapshot.get("scan"):
             cautions.insert(
@@ -470,14 +471,14 @@ class Project:
         finished = self.finished(state)
         remarks = entries.advice(finished.entry)
         remarks += [f"for you to decide: {name}" for name in finished.open_parts]
-        if finished.caution:  # but not its words, which come from someone who read the source
-            remarks.append("a caution about the source as a whole: at the top of the entry")
         remarks += [f"{notice} `annobib redo` has it made anew" for notice in finished.notices]
         if not self._write(state.citekey, render_entry(finished)):
             remarks.append(
                 f"{self.target(state.citekey).name} was changed by hand, so it was left alone. "
                 "Move it away to have it written again"
             )
+        elif finished.caution:
+            remarks.append("a caution about the source as a whole: at the top of the entry")
         return State(**{**vars(state), "remarks": tuple(remarks)})
 
     def _withdraw(self, state: State) -> State:

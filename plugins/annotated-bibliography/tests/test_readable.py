@@ -1,7 +1,8 @@
 """A text that nobody could work from is stopped, and a doubtful one gets a caution."""
 
 import pytest
-from annobib.readable import judge
+from annobib.readable import judge, named
+from annobib.render import prose
 
 BODY = "The text of an ordinary page goes on like this for a while. " * 40
 
@@ -57,3 +58,14 @@ def test_a_caution(texts: tuple, doi: str, said: str) -> None:
 )
 def test_no_caution(texts: tuple, doi: str) -> None:
     assert judge(pages(*texts), doi).cautions == ()
+
+
+def test_pages_that_the_program_names_are_all_turned_into_the_readers() -> None:
+    """A caution goes to the agents as it is, and to the reader through `prose`."""
+    table = "Table 2. Accuracy by method\n" + BODY
+    (caution,) = judge(pages(BODY, table, BODY + "x", table + "y", table + "z")).cautions
+    assert "A table on page_indexes 1, 3, and 4 may have" in caution
+    assert "A table on pages 2, 4, and 5 may have" in prose(caution)
+    empty = judge(pages(BODY * 3, "", "", BODY)).cautions
+    assert "No text on pages 2 and 3: pictures" in prose(" ".join(empty))
+    assert (named([3]), named([3, 5])) == ("page_index 3", "page_indexes 3 and 5")

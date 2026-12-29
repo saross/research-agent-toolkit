@@ -5,11 +5,11 @@ checked word for word against their sources, by a program**.
 
 A language model asked for quotations will sometimes invent one, mend one, or give the wrong page.
 Here the quotation under each point has to stand in the source's text, on the page given, or the
-entry is turned down. A longer passage in quotation marks anywhere else has to stand in the source
-too, or in what the agents were told of your paper. What a source *means* can't be settled that way.
-So a second agent, which hasn't seen how the entry was made, reads it against the source, a third
-corrects what says too much, and a fourth reads the corrections once more. What they can't settle is
-put to you.
+entry is turned down. A longer passage in quotation marks anywhere else has to stand somewhere in
+the source, in what the agents were told of your paper, or in the draft that is being judged. What a
+source *means* can't be settled that way. So a second agent, which hasn't seen how the entry was
+made, reads it against the source, a third corrects what says too much, and a fourth reads the
+corrections once more. What they can't settle is put to you.
 
 ## What you get
 
@@ -94,7 +94,7 @@ that. Up to five sources are worked on at a time.
 | | Checked by | So |
 | --- | --- | --- |
 | Quotations and their pages | a program | They stand in the text taken from the file, whole words and numbers. Line breaks, spacing, and typographic marks are ignored |
-| Passages of three words or more in quotation marks, in the summary and elsewhere | a program | They stand somewhere in the source, or in your own description of the paper |
+| Passages of three words or more in quotation marks, in the summary and elsewhere | a program | They stand somewhere in the source, in your own description of the paper, or, where a later agent says something, in the first draft. No page is checked |
 | That the first two agents were given the whole text, and the others the pages that their parts rest on | a program | Given, and not necessarily heeded |
 | That every part was reviewed, and that the review was of this draft of this text | a program | |
 | That corrections changed what the review named, and nothing else | a program | It puts them in itself |
@@ -104,10 +104,20 @@ that. Up to five sources are worked on at a time.
 | The section named beside a page | nobody | It is a hint. The page was checked |
 | Whether the best points were chosen | nobody | That is for you |
 
-**The text is not the page.** It is what could be taken from the file. A raised digit is marked with
-`^` where the PDF shows it (`10^9`), but tables and formulas come out badly, and a word broken at the
-end of a line is joined by rule: "re-" and "sign" become "resign". Before you print a quotation, look
-at the page. Page numbers count the pages of the file, and the printed ones may differ.
+**The text is not the page.** It is what could be taken from the file, and the quotations are compared
+with that. Tables and formulas come out badly, and a word broken at the end of a line is joined by
+rule: "re-" and "sign" become "resign". Before you print a quotation, look at the page. Page numbers
+count the pages of the file, and the printed ones may differ.
+
+**A caret (`^`) flags a possible raised digit** after a number, or after its full stop or comma. It
+may be a power (`10^9`), the mark of a note (`2017.^70`), or a layout that was misread. Some raised
+digits are missed, and then 10⁴ reads as 104. None is marked in what Tesseract has read, nor in text
+that lies on a picture, as in most scans. Check important numbers and their units on the page, above
+all in scans, tables, figures, and formulas.
+
+**A text that was taken out stays as it is** when the plugin is updated, until its file changes. If
+the text then has a new caret, the work on that source starts anew. The quotations in finished
+entries are looked up again each time, by the rules of the version that you have.
 
 **The sources' text is under copyright.** It is kept in `_work` in the output folder, which keeps
 itself out of Git. The entries quote a few sentences from each source.

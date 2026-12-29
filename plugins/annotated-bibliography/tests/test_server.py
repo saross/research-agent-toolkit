@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 import pytest
-from annobib import server
+from annobib import __version__, server
 from annobib.project import Project
 from annobib.server import Tools, answer, call, described, serve
 from pits import KEY, kept, number_of, read
@@ -397,6 +397,11 @@ def test_an_agent_has_its_own_tools_and_no_others(agent: str) -> None:
     ]
     for name in ANSWER[agent]:
         assert f"`{name}`" in text
+
+
+def test_one_version_everywhere() -> None:
+    manifest = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())
+    assert manifest["version"] == __version__
 
 
 def test_the_plugin_starts_the_server() -> None:

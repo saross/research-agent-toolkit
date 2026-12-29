@@ -40,14 +40,14 @@ class _Reader(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self.hidden = 0
-        self.raised = False  # whether what comes next stands above the line
+        self.raised_from: int | None = None  # the first of the parts that stand above the line
         self.marked = False
 
     def handle_starttag(self, tag: str, attrs: list) -> None:
         if tag in self.HIDDEN:
             self.hidden += 1
         elif tag == "sup":
-            self.raised = True
+            self.raised_from = len(self.parts)
         elif tag in self.BLOCKS:
             self.parts.append("\n")
 
@@ -55,17 +55,25 @@ class _Reader(HTMLParser):
         if tag in self.HIDDEN:
             self.hidden = max(0, self.hidden - 1)
         elif tag == "sup":
-            self.raised = False
+            self._mark_raised()
         elif tag in self.BLOCKS:
             self.parts.append("\n")
+
+    def _mark_raised(self) -> None:
+        """Mark what has stood above the line, all of it at once: 10<sup>9</sup> is not 109."""
+        first, self.raised_from = self.raised_from, None
+        if first is None:
+            return
+        before, raised = "".join(self.parts[max(0, first - 2) : first]), self.parts[first:]
+        if re.search(r"\d[.,]?\Z", before) and re.match(
+            r"[-+\u2010\u2011\u2212\u2013]?\d", "".join(raised)
+        ):
+            self.parts.insert(first, "^")
+            self.marked = True
 
     def handle_data(self, data: str) -> None:
         if self.hidden:
             return
-        before = "".join(self.parts[-3:])[-1:]
-        if self.raised and before.isdigit() and re.match(r"[-\u2212+]?\d", data):
-            self.parts.append("^")  # 10<sup>9</sup> is not 109
-            self.marked = True
         self.parts.append(data)
 
 
