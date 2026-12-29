@@ -55,6 +55,13 @@ _RESULTS = re.compile(
 )
 
 
+def named(pages: list[int]) -> str:
+    """Return `page_index 3`, or `page_indexes 3, 5, and 7`, which says that all are pages."""
+    *others, last = map(str, pages)
+    before = ", ".join(others) + ("," if len(others) > 1 else "")
+    return f"page_indexes {before} and {last}" if others else f"page_index {last}"
+
+
 @dataclass(frozen=True)
 class Reading:
     """What was found out about a source's text."""
@@ -92,9 +99,8 @@ def _cautions(texts: list[str], average: float, doi: str) -> list[str]:
     found = []
     if average < THIN:
         found.append(f"The text is thin: {average:.0f} characters a page. Some may be missing.")
-    empty = [str(number) for number, text in enumerate(texts) if not text]
-    if empty:
-        found.append(f"No text on page_index {', '.join(empty)}: pictures, or not extracted.")
+    if empty := [number for number, text in enumerate(texts) if not text]:
+        found.append(f"No text on {named(empty)}: pictures, or not extracted.")
     if len(first) <= LONGEST_COVER_SHEET and any(sign in first for sign in COVER_SHEETS):
         found.append(
             "page_index 0 is a repository's cover sheet, so the article's own first page is "
@@ -110,7 +116,7 @@ def _cautions(texts: list[str], average: float, doi: str) -> list[str]:
         )
     if tables := _tables_without_bodies(texts):
         found.append(
-            f"A table on page_index {', '.join(map(str, tables))} may have lost its numbers. "
+            f"A table on {named(tables)} may have lost its numbers. "
             "Look at the page itself before citing one."
         )
     return found

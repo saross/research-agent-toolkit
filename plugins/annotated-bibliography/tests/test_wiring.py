@@ -15,7 +15,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from annobib import cli, entries, pages, server
+from annobib import __version__, cli, entries, pages, server
 from annobib import project as project_module
 from annobib.bibtex import citation
 from annobib.briefs import brief
@@ -412,7 +412,7 @@ def test_a_raised_digit_is_marked_where_it_stands(tmp_path):
     page.insert_text((57, 195), "5", fontsize=7)
     document.save(tmp_path / "a.pdf")
     text = pages.take_out(tmp_path / "a.pdf")["pages"][0]["text"]
-    assert "datasets with 25 points" in text and "2^5" in text
+    assert text.split() == ["datasets", "with", "25", "points", "2^5"]
 
 
 def test_doc_hyphens_and_sections(tmp_path):
@@ -840,4 +840,6 @@ def test_the_day_that_it_was_made(project, folder, entry, review):
     hand_in(project, "draft", entry)
     hand_in(project, "review", review)
     made = json.loads(next(folder.rglob("*.draft-*.json")).read_text())["made"]["on"]
-    assert made and f"**Made** {made} with" in written(folder).read_text()
+    text = written(folder).read_text()
+    assert made and f"**Made** {made};" in text
+    assert f"Written out by annotated-bibliography {__version__}, which can be a later" in text

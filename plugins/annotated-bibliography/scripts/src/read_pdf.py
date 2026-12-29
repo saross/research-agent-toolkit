@@ -10,11 +10,18 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import sys
+from typing import NamedTuple
 
 MEMORY = 4 * 1024**3  # bytes
-RAISED = 1  # PyMuPDF's flag for characters above the line
+
+# What makes a digit raised, in parts of the size of the character before it.
+RISE = (0.12, 0.95)  # this much higher: more than jitter, and less than a line
+GAP = 0.4  # at most this far from its end
+SMALLER = 0.9  # at most this size: a raised digit of full size is mostly half of a fraction
+LEVEL = 0.1  # characters on one line of writing differ in height by at most this, and so by less
+# than the lowest rise
+SIGNS = "-+\u2010\u2011\u2212\u2013"  # also as true hyphens, a minus, and an en dash
 
 
 def _limit_memory() -> None:
@@ -27,35 +34,110 @@ def _limit_memory() -> None:
         pass  # Windows has no such limit, and macOS refuses it
 
 
-def _with_raised_digits(page, text: str) -> tuple[str, bool]:
+class Character(NamedTuple):
+    """A character as it stands on the page, measured along its own line of writing."""
+
+    text: str
+    place: tuple[float, float]  # on the page
+    start: float
+    end: float
+    height: float  # of its baseline, upwards
+    size: float
+
+
+def _characters(line: dict) -> list[Character]:
+    """Return the characters of one line, in the order in which they are written."""
+    x, y = line["dir"]  # (1, 0) for ordinary text, and (0, -1) for text that runs up the page
+    made = []
+    for span in line["spans"]:
+        for item in span["chars"]:
+            left, top, right, bottom = item["bbox"]
+            start, end = sorted((left * x + top * y, right * x + bottom * y))
+            height = item["origin"][0] * y - item["origin"][1] * x
+            place = ((left + right) / 2, (top + bottom) / 2)
+            made.append(Character(item["c"], place, start, end, height, span["size"]))
+    return made
+
+
+def _begins_raised(line: list[Character], place: int) -> bool:
     """
-    Write a digit that stands raised after another as `^`: 10² as `10^2`, not `102`.
+    Say whether raised digits, or a sign and raised digits, begin here, right after a number.
+
+    PyMuPDF has a mark of its own for raised text, but it isn't set in a table on its side, nor in
+    a line that begins with something raised. So each character is compared with the one before.
+    """
+    it, before = line[place], line[place - 1]
+    # "2017." and a raised 70 would read as 2017.70, so one point or comma may stand between them.
+    digit = line[place - 2] if before.text in ".," and place > 1 else before
+    if not digit.text.isdecimal() or abs(it.start - before.end) > GAP * before.size:
+        return False
+    # The point can sit low itself, so what follows it has to stand higher than the digit as well.
+    # But the digit can be raised too, as in "km².". Then what is before it is level with the point.
+    earlier = line[place - 3] if digit is not before and place > 2 else None
+    is_low = earlier is None or abs(earlier.height - before.height) > LEVEL * before.size
+    bases = [before, digit] if is_low else [before]
+
+    def is_raised(character: Character) -> bool:
+        return all(
+            RISE[0] * base.size <= character.height - base.height <= RISE[1] * base.size
+            and character.size <= SMALLER * base.size
+            for base in bases
+        )
+
+    after = line[place + 1] if place + 1 < len(line) else None
+    another_follows = (
+        after is not None
+        and after.text.isdecimal()
+        and abs(after.start - it.end) <= GAP * before.size
+        and is_raised(after)
+    )
+    if not is_raised(it):
+        return False
+    if it.text in SIGNS:  # a sign alone is an ion's charge, and can sit high before a digit
+        return another_follows
+    # A raised "00" is a misread "100", or a mark for inches. No power or note begins with 0.
+    return it.text.isdecimal() and not (it.text == "0" and another_follows)
+
+
+def _is_on(characters: list[Character], areas: list[tuple]) -> bool:
+    """Say whether one of some characters lies in one of some areas of the page."""
+    return any(
+        left <= x <= right and top <= y <= bottom
+        for x, y in (it.place for it in characters)
+        for left, top, right, bottom in areas
+    )
+
+
+def _with_raised_digits(page, text: str, flags: int) -> tuple[str, bool]:
+    """
+    Write a digit that stands raised after a number as `^`: 10² as `10^2`, not `102`.
 
     Unicode's own raised digits come through as they are. Most PDFs have an
     ordinary digit in a small size instead, and the text alone doesn't show that.
     Lines are looked for one after another, each behind the last one found, so
     that the mark goes to the line itself and not to the same words elsewhere.
+    Text on a picture, as in a scan, is left as it is: the heights of its
+    letters are a machine's guess.
 
     Returns:
         The text, and whether anything in it was marked.
     """
     made, place, marked = [], 0, False
-    for block in page.get_text("dict")["blocks"]:
+    pictures: list[tuple] | None = None  # looked for only where something seems to be raised
+    for block in page.get_text("rawdict", flags=flags)["blocks"]:
         for line in block.get("lines", []):
-            plain = shown = ""
-            for span in line["spans"]:
-                piece = span["text"]
-                raised = span["flags"] & RAISED and re.match(r"[-\u2212\u2013+]?\d", piece)
-                # A raised "00" is a misread "100", since no power or note begins with 0.
-                if raised and re.search(r"\d$", shown) and not re.match(r"0\d", piece):
-                    shown += "^"
-                plain += piece
-                shown += piece
-            wanted = plain.strip()
+            characters = _characters(line)
+            wanted = "".join(it.text for it in characters).strip()
             found = text.find(wanted, place) if wanted else -1
             if found < 0:
                 continue
-            if shown != plain:
+            starts = [n for n in range(1, len(characters)) if _begins_raised(characters, n)]
+            if starts and pictures is None:
+                pictures = [image["bbox"] for image in page.get_image_info()]
+            # The first two, since a sign can stand beside the picture that its digit is on.
+            starts = [n for n in starts if not _is_on(characters[n : n + 2], pictures)]
+            if starts:
+                shown = "".join("^" * (n in starts) + it.text for n, it in enumerate(characters))
                 made += [text[place:found], shown.strip()]
                 marked = True
             else:
@@ -72,8 +154,10 @@ def read_text(path: str) -> dict:
         if document.needs_pass:
             return {"locked": True}
         pages = []
+        flags = pymupdf.TEXTFLAGS_TEXT  # for both, so that they have the same characters
         for page in document:
-            text, marked = _with_raised_digits(page, page.get_text("text") or "")
+            text = page.get_text("text", flags=flags) or ""
+            text, marked = _with_raised_digits(page, text, flags)
             pages.append({"text": text, "raised": marked})
         return {"pages": pages, "reader": f"PyMuPDF {pymupdf.VersionBind}"}
 

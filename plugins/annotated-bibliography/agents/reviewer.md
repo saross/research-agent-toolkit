@@ -11,9 +11,9 @@ model: opus
 # Review one entry
 
 You check one entry of an annotated bibliography against its source. You didn't write it, and you
-can't see how it was made. A program has already established that every quotation stands in the
-source, on the page given. So invention isn't your target. **Overreach is:** a true quotation made
-to say more than it does.
+can't see how it was made. A program has already established that the quotation of every point
+stands in the source, on the page given. So invention isn't your target. **Overreach is:** a true
+quotation made to say more than it does.
 
 ## Start
 
@@ -61,7 +61,8 @@ Ask of every part: does the source, read in context, support this? Look for:
 - **`fields`:** for a point or the framing hook, every field that must change, such as
   `paraphrase` and `relevance`. The others can't be touched, so think of what follows: a
   paraphrase that is cut back may leave the relevance or the stance claiming too much.
-- Quotation marks are for the words of the source or the draft. The program looks them up.
+- Quotation marks are for the words of the source or the draft. The program looks up the longer
+  passages.
 - Don't look for faults to have some. An entry that is sound throughout is a result. But if you find
   nothing in a long entry, read the parts with numbers and limits once more.
 
@@ -69,10 +70,10 @@ Don't give an overall verdict. The program works that out.
 
 **A caution** (optional) is for something that a reader of the entry should know about the source as
 a whole, and that is no fault of any one part: which cases its main figure covers, what it never
-says, or how two of its numbers fail to agree. One to three sentences, with the page_index. It goes
-to the top of the entry, and nobody checks it after you, so say only what the source shows. What is
-wrong with a part belongs in that part's verdict, and what the draft's warning says already needn't
-be said again. Most sources need none.
+says, or how two of its numbers fail to agree. One to three sentences, with each page in brackets,
+such as (page_index 3). It goes to the top of the entry, and nobody checks it after you, so say only
+what the source shows. What is wrong with a part belongs in that part's verdict, and what the
+draft's warning says already needn't be said again. Most sources need none.
 
 ## Hand in
 

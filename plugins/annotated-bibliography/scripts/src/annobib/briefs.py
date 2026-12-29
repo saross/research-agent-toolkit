@@ -17,6 +17,11 @@ from .project import Project, State
 from .settings import ProblemError
 
 ROLES = ("draft", "review", "correct", "reread")
+RAISED_RULE = (
+    "A raised digit can run into the number before it without any sign of that in the text: 104 "
+    "may be 10 with a raised 4, and 2017.70 a year with the mark of a note. Check a number that "
+    "matters, and its unit, on the page itself"
+)
 
 
 def brief(project: Project, role: str, citekey: str) -> tuple[str, State]:
@@ -42,7 +47,7 @@ def brief(project: Project, role: str, citekey: str) -> tuple[str, State]:
     lines += [f"- {cluster}" for cluster in settings.clusters]
     if settings.language:
         lines += ["", f"Write in: {settings.language}"]
-    lines += ["", f"{entries.PASSAGE_RULE}."]
+    lines += ["", f"{RAISED_RULE}.", "", f"{entries.PASSAGE_RULE}."]
     if role == "review":
         lines += _for_the_reviewer(project, state)
     elif role != "draft":

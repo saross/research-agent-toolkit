@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pymupdf>=1.24"]
+# dependencies = ["pymupdf>=1.24.3"]
 # ///
 """Start `annobib` with the one package it needs. The shell script `../annobib` runs it."""
 

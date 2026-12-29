@@ -46,7 +46,25 @@ def test_a_raised_digit_is_marked(tmp_path: Path, folder: Path) -> None:
     assert "about 10^9" in taken["pages"][0]["text"]
     project = Project(folder)
     project.prepare("cole2019")
-    assert "On page_index 0, a raised digit" in project.reading("cole2019").cautions[0]
+    assert (
+        "On page_index 0, a caret (^) flags a possible" in project.reading("cole2019").cautions[0]
+    )
+
+
+def test_only_the_pages_with_a_mark_are_named(tmp_path: Path, folder: Path) -> None:
+    document = pymupdf.open()
+    for raised in (False, True, True):
+        page = document.new_page()
+        page.insert_text((50, 100), "about 10", fontsize=12)
+        after = 50 + pymupdf.get_text_length("about 10", fontsize=12)
+        page.insert_text((after, 95 if raised else 100), "9", fontsize=7 if raised else 12)
+        page.insert_textbox((50, 150, 550, 800), "Other words. " * 200)
+    save(document, folder / "papers" / "cole2019.pdf")
+    project = Project(folder)
+    project.prepare("cole2019")
+    caution = project.reading("cole2019").cautions[0]
+    assert caution.startswith("On page_indexes 1 and 2, a caret")
+    assert "something misread. Look at the page" in caution
 
 
 def test_a_pdf_that_is_damaged_or_locked(pdf: Path, tmp_path: Path) -> None:

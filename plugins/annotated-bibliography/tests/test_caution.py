@@ -1,6 +1,7 @@
 """A reviewer's caution about the source as a whole reaches the reader, and vouches for nothing."""
 
 import json
+from pathlib import Path
 
 import pytest
 from annobib.briefs import brief
@@ -28,24 +29,44 @@ def test_it_stands_at_the_top_of_the_entry(use, folder, entry, review) -> None:
     assert text.index(HEADING) < text.index("## Summary")
     above = text.split(HEADING)[1].split("## Summary")[0]
     assert "The source never says how the pits on page 1 were chosen." in above
-    assert "No other agent checked this" in above
+    assert "No other agent checked this. A program looked up its longer quotations." in above
     assert text.count("were chosen") == 1
+
+
+def test_its_numbers_stay_as_they_are(project, folder, entry, review) -> None:
+    """The page is counted as a reader does, and nothing else is."""
+    hand_in(project, "draft", entry)
+    said = "On page_index 0, 12 of 15 pits were empty."
+    hand_in(project, "review", {"parts": review, "caution": said})
+    assert "\nOn page 1, 12 of 15 pits were empty.\n" in finished(folder)
+
+
+def test_an_entry_that_the_user_changed(project, folder, entry, review) -> None:
+    """The run command isn't sent to an entry that doesn't have it."""
+    hand_in(project, "draft", entry)
+    hand_in(project, "review", {"parts": review, "caution": SAID})
+    written(folder).write_text("My own words.")
+    state = Project(folder).advance(KEY)
+    assert "changed by hand" in " ".join(state.remarks)
+    assert "caution" not in " ".join(state.remarks)
 
 
 def test_it_comes_after_what_the_user_has_to_decide(project, folder, entry, review) -> None:
     hand_in(project, "draft", entry)
     review[0].update(verdict="NOT CHECKABLE", note="It rests on another paper.")
-    hand_in(project, "review", {"parts": review, "caution": SAID})
+    state = hand_in(project, "review", {"parts": review, "caution": SAID})
+    assert "for you to decide: summary" in state.remarks  # the run command asks the user about it
     text = finished(folder)
     assert text.index("## For you to decide") < text.index(HEADING) < text.index("## Summary")
 
 
 def test_the_run_is_told_that_there_is_one_and_not_what_it_says(project, entry, review) -> None:
-    """An agent that read somebody's document wrote it, and the run command has a shell."""
+    """It stands in one place, the entry, from which the run command gives it to the user."""
     hand_in(project, "draft", entry)
     state = hand_in(project, "review", {"parts": review, "caution": SAID})
     (remark,) = [it for it in state.remarks if "caution" in it]
-    assert "top of the entry" in remark and "chosen" not in remark
+    assert "top of the entry" in remark
+    assert not [it for it in state.remarks if "chosen" in it]
 
 
 @pytest.mark.parametrize("caution", ["", "  \n", None])
@@ -153,3 +174,12 @@ def test_the_reviewer_is_offered_it_and_need_not_use_it() -> None:
     form = tool["inputSchema"]
     assert form["properties"]["caution"]["type"] == "string"
     assert form["required"] == ["ticket", "parts"]
+    assert "source as a whole" in form["properties"]["caution"]["description"]
+    assert "a caution about the source as a whole" in tool["description"]
+
+
+def test_the_agent_and_the_run_command_are_told_of_it() -> None:
+    plugin = Path(__file__).parent.parent
+    assert "in `caution`" in (plugin / "agents" / "reviewer.md").read_text(encoding="utf-8")
+    orders = (plugin / "commands" / "run.md").read_text(encoding="utf-8")
+    assert "each caution about a source as a whole" in orders

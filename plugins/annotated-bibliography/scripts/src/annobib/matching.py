@@ -184,27 +184,48 @@ _TOKEN = re.compile(
     """,
     re.VERBOSE,
 )
+# How often a part can come again is bounded, so that a page of mere numbers takes no longer.
+_NUMBER = r"(?: \d{1,3} (?:[ '\u2019]\d{3}){1,5} (?!\d) | \d+ )"
+_BASE = rf"{_NUMBER} (?:[.,\u00b7]\d+){{0,5}}"
+_POWER = rf"[\^{_RAISED}]"
+#: A mark for raised digits, with the number before it and all that it holds: 10^9, 10^-4.5, 1^1/2,
+#: or the notes in 2013^1,2. In 10^4/10.5^3 the second number is the base of its own power, and no
+#: part of the first. This comes on top of the rule for words and numbers, and can only refuse more:
+#: a quotation can't start or stop inside either.
+_MARK = re.compile(
+    rf"""
+    (?: (?<!\d) {_BASE} )? \^ [-+\u2013]? \d+
+    (?: (?: [.] (?! \d+ {_POWER} )
+          | \u00b7 (?! {_NUMBER} (?:[.,]\d+){{0,5}} {_POWER} )  # a decimal point, or times
+          | [,/\u2044] (?! {_BASE} {_POWER} )
+        ) {_NUMBER}
+    )*
+    """,
+    re.VERBOSE,
+)
 
 
-@lru_cache(maxsize=512)
-def _tokens(page: str) -> tuple[list[int], list[int]]:
-    """Return where the words and numbers of a page start, and where they end."""
-    spans = [match.span() for match in _TOKEN.finditer(page)]
+@lru_cache(maxsize=1024)
+def _spans(pattern: re.Pattern[str], page: str) -> tuple[list[int], list[int]]:
+    """Return where the matches of a pattern on a page start, and where they end."""
+    spans = [match.span() for match in pattern.finditer(page)]
     return [start for start, _ in spans], [end for _, end in spans]
 
 
-def _is_inside(page: str, place: int) -> int:
-    """Return where the word or number starts that a place lies inside of, or -1 at an edge."""
-    starts, ends = _tokens(page)
+def _is_inside(pattern: re.Pattern[str], page: str, place: int) -> int:
+    """Return where the match starts that a place on a page lies inside of, or -1 at an edge."""
+    starts, ends = _spans(pattern, page)
     number = bisect_left(starts, place) - 1  # the last one that starts before the place
     return starts[number] if number >= 0 and place < ends[number] else -1
 
 
 def _is_whole(page: str, start: int, end: int) -> bool:
     """Whether a stretch of a page starts and ends where a word or a number does."""
-    if _is_inside(page, end) >= 0:
+    if any(_is_inside(_MARK, page, place) >= 0 for place in (start, end)):
         return False
-    outer = _is_inside(page, start)
+    if _is_inside(_TOKEN, page, end) >= 0:
+        return False
+    outer = _is_inside(_TOKEN, page, start)
     if outer < 0 or re.match(r"[^\W\d_]'", page[start - 2 : start]):
         return True  # "l'homme" can be quoted from "homme" on
     # The letter of a note stands right before the first word: "aThe numbers". Notes hardly ever go
