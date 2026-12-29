@@ -20,6 +20,8 @@ For each source, a Markdown file with:
   says in other words, and whether it *supports*, *complicates*, or *extends* your argument;
 - **what is left for you to decide,** if anything: a correction that was declined, one that the last
   reader still doubts, or a statement that the source can't confirm;
+- **a caution from the second agent,** if it has one, about the source as a whole: which cases its
+  main figure covers, or what it never says. No other agent checks that, and the entry says so;
 - an account of how it was checked: what the second agent questioned, and what was done about it.
 
 And an index of all of them, by the strands of your literature review.
@@ -97,6 +99,7 @@ that. Up to five sources are worked on at a time.
 | That every part was reviewed, and that the review was of this draft of this text | a program | |
 | That corrections changed what the review named, and nothing else | a program | It puts them in itself |
 | What the source means | a second agent | A judgement. It catches a good deal, and not everything |
+| The second agent's caution about the source as a whole | nobody | Only the longer passages it quotes are looked up, by a program |
 | Corrected parts | a fourth agent | Another judgement. `reread = false` in the settings leaves it out |
 | The section named beside a page | nobody | It is a hint. The page was checked |
 | Whether the best points were chosen | nobody | That is for you |

@@ -183,9 +183,17 @@ def test_a_note_may_quote_the_draft(entry, asked) -> None:
     assert review_problems(asked, entry) == ""
 
 
-@pytest.mark.parametrize("value", [None, {}, "text", {"parts": []}])
-def test_something_that_is_no_review(value: object, entry: dict) -> None:
-    assert "'verdict' is not a list" in review_problems(value, entry)
+@pytest.mark.parametrize(
+    ("value", "problem"),
+    [
+        (None, "'verdict' is not a list"),
+        ("text", "'verdict' is not a list"),
+        ({}, "the review has no 'parts'"),
+        ({"parts": []}, "summary has no verdict"),
+    ],
+)
+def test_something_that_is_no_review(value: object, problem: str, entry: dict) -> None:
+    assert problem in review_problems(value, entry)
 
 
 def test_the_result_is_counted(review, asked) -> None:
