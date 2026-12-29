@@ -48,6 +48,7 @@ class Finished:
     on: str
     model: str
     notices: list[str]  # what has changed since, and doesn't undo it
+    caution: str = ""  # the second agent's, about the source as a whole
 
     @cached_property
     def open_parts(self) -> dict[str, str]:
@@ -137,6 +138,9 @@ def render_entry(done: Finished) -> str:
         lines += ["## For you to decide", "", "The agents could not settle this:", ""]
         lines += [f"- **{spoken(name)}:** {inline(why)}" for name, why in done.open_parts.items()]
         lines += [""]
+    if done.caution:
+        lines += ["## A caution from the second agent", "", prose(done.caution), ""]
+        lines += ["*No other agent checked this. A program looked up its longer quotations.*", ""]
     lines += ["## Summary", "", prose(entry["summary"]), ""]
     lines += ["## Where it stands towards the paper", "", prose(entry["positioning"]), ""]
     lines += ["## Key points", ""]

@@ -69,6 +69,15 @@ REVIEWED: Fields = {
     "fields": (list, False, "for a point or the framing hook: which of its fields must change"),
     "change": (str, False, "exactly what to replace, and with what"),
 }
+REVIEW: Fields = {
+    "parts": (list, True, "one verdict on every part that the brief lists"),
+    "caution": (
+        str,
+        False,
+        "what a reader should know about the source as a whole and that belongs to no one part; "
+        "leave it out if there is nothing",
+    ),
+}
 CHANGE: Fields = {
     "part": (str, True, "the part's name"),
     "field": (str, False, "for a point or the framing hook: which of its fields"),
@@ -284,15 +293,32 @@ def _texts_in(value: Any) -> list[Any]:
     return [value]
 
 
-def check_review(parts: Any, entry: dict, source: Source) -> list[str]:
+def in_review(answer: Any) -> tuple[Any, str]:
+    """
+    Return a review's verdicts, and its caution about the source as a whole, or "".
+
+    A review without a caution is the list of its verdicts alone, as every one was before 0.1.1.
+    """
+    if isinstance(answer, dict):
+        return answer.get("parts"), answer.get("caution") or ""
+    return answer, ""
+
+
+def check_review(answer: Any, entry: dict, source: Source) -> list[str]:
     """
     Check a review: exactly one verdict on every part of the entry, each backed up.
 
     OVERREACH and UNSUPPORTED need a change, which names the fields that it is
     about. Otherwise the correction would be left to chance, and a change to
     one field could bring in a new claim in another.
+
+    A caution is only looked through for passages in quotation marks. It stands for no verdict.
     """
+    if isinstance(answer, dict) and (problems := _shape(answer, REVIEW, "the review")):
+        return problems
+    parts, caution = in_review(answer)
     sound, problems = _check_verdicts(parts, REVIEWED, list(parts_of(entry)), source, entry)
+    problems += source.passage_problems("caution", caution, "\n".join(map(str, _texts_in(entry))))
     for item in sound:
         name, verdict = item["part"], item["verdict"]
         asked = bool((item.get("change") or "").strip())

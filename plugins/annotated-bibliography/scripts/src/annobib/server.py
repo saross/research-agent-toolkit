@@ -182,9 +182,12 @@ class Tools:
             raise ProblemError("no draft was turned down here. Submit a whole one")
         return self._submit(ticket, "draft", _mended(entry, _as_texts(changes)))
 
-    def submit_review(self, ticket: str, parts: list) -> Content:
+    def submit_review(self, ticket: str, parts: list, caution: str = "") -> Content:
         """Take in a review."""
-        return self._submit(ticket, "review", parts)
+        if isinstance(caution, str):
+            caution = caution.strip()
+        answer = {"parts": parts, "caution": caution} if caution else parts
+        return self._submit(ticket, "review", answer)
 
     def submit_correction(
         self, ticket: str, changes: list, declined: list | None = None
@@ -311,8 +314,12 @@ DESCRIBED: dict[str, tuple[str, dict[str, dict], list[str]]] = {
         ["changes"],
     ),
     "submit_review": (
-        "Hand in your review: one verdict on every part that the brief lists.",
-        {"parts": _listed(entries.REVIEWED)},
+        "Hand in your review: one verdict on every part that the brief lists, and a caution about "
+        "the source as a whole, if you have one.",
+        {
+            "parts": _listed(entries.REVIEWED),
+            "caution": {"type": "string", "description": entries.REVIEW["caution"][2]},
+        },
         ["parts"],
     ),
     "submit_correction": (

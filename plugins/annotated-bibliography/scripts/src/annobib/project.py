@@ -286,6 +286,8 @@ class Project:
             if problems or made is None:
                 return State(citekey, step, tuple(problems), token=token, said=said)
             said[ANSWERS[step]] = answer
+            if step == "review":
+                said["review"], said["caution"] = entries.in_review(answer)
             said.setdefault("made", []).append(made)
             token = _digest(token, answer)
         return State(citekey, "done", said=said)
@@ -432,6 +434,7 @@ class Project:
             on=made.get("on", ""),
             model=made.get("model", ""),
             notices=self._notices(citekey, said["made"]),
+            caution=said["caution"],
         )
 
     def _notices(self, citekey: str, made: list[dict]) -> list[str]:
@@ -467,6 +470,8 @@ class Project:
         finished = self.finished(state)
         remarks = entries.advice(finished.entry)
         remarks += [f"for you to decide: {name}" for name in finished.open_parts]
+        if finished.caution:  # but not its words, which come from someone who read the source
+            remarks.append("a caution about the source as a whole: at the top of the entry")
         remarks += [f"{notice} `annobib redo` has it made anew" for notice in finished.notices]
         if not self._write(state.citekey, render_entry(finished)):
             remarks.append(
