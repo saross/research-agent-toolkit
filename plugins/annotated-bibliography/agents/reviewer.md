@@ -29,7 +29,8 @@ If the prompt says more than that about the source or the draft, don't rely on i
 
 Read the **whole** source with `read_pages` and then go back to the draft. What you can add is the
 context that the draft may have dropped. A review from an agent that hasn't been given every page is
-turned down.
+turned down. If the brief holds an earlier review that was turned down, judge afresh: it can be wrong
+in more than its form.
 
 Where a caution says so, and for any number from a table, look at the page itself with
 `look_at_page`.
@@ -51,6 +52,10 @@ as this? Then give its outcome under `sentences`:
 not `own`. Judge it as strictly as the summary. What an entry plainly calls its own inference is
 judged by what it says of the source.
 
+- **What is left out** can be a fault too: mark the sentence that misleads without it.
+- **"The source never says how"** stands if you have looked for it in the whole source. Give the page
+  where it would have to be.
+
 **Read a sentence in its place:** with its heading, its quotation, and the sentences beside it. Loose
 wording stands if the sense is right. But a word that a reader could take for a finding that the
 source doesn't give is a fault, even when it's only one: "cheap", when the source gives no cost, and
@@ -71,7 +76,8 @@ Look for:
 7. a garbled sentence in the source "understood" in a way that it doesn't support;
 8. a statement about the source that rests on something outside it. Where or whether it was
    published is such a one, unless the text says so. The citation in your brief comes from the
-   user's bibliography, and a draft may name it as that.
+   user's bibliography, and a draft may name it as that. Such a sentence stands, with the page that
+   it compares, if both sides are given rightly.
 
 Then take the sentences that stand once more, the long ones first: does all of the sentence stand,
 or only the part that you looked up? An entry can be sound throughout. Don't look for faults to have

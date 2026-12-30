@@ -26,7 +26,7 @@ from typing import Any
 
 from .matching import QUOTED_WORDS, for_matching, is_quoted_from, quoted_passages, stands_in
 from .sources import surname
-from .statements import PROSE_PARTS, Statement, ranges, statements
+from .statements import PROSE_FIELDS, PROSE_PARTS, Statement, ranges, statements
 
 STANCES = ("supports", "complicates", "extends")
 VERDICTS = ("SUPPORTED", "OVERREACH", "UNSUPPORTED", "NOT CHECKABLE")
@@ -330,9 +330,30 @@ def goes_by_sentence(answer: Any) -> bool:
     return isinstance(answer, dict) and "sentences" in answer
 
 
-def _check_sentences(answer: Any, wanted: list[Statement], source: Source) -> list[str]:
+def outcomes_of(answer: Any) -> dict[str, int]:
+    """Return how many sentences got each outcome. Empty for an answer from before 0.2.0."""
+    if not goes_by_sentence(answer):
+        return {}
+    given = [item["outcome"] for item in answer["sentences"]]
+    return {outcome: given.count(outcome) for outcome in OUTCOMES}
+
+
+def pages_stood_on(answer: Any) -> set[int]:
+    """Return the pages that an answer names for the sentences that stand, as far as it does."""
+    given = answer.get("sentences") if isinstance(answer, dict) else None
+    pages = [
+        item.get("page_index")
+        for item in (given if isinstance(given, list) else [])
+        if isinstance(item, dict) and item.get("outcome") == STANDS
+    ]
+    return {page for page in pages if type(page) is int}
+
+
+def _check_sentences(
+    answer: Any, verdicts: list[dict], wanted: list[Statement], source: Source
+) -> list[str]:
     """
-    Check the outcomes: exactly one for every sentence, and in step with the verdicts.
+    Check the outcomes: exactly one for every sentence, and in step with these verdicts.
 
     The two would else say different things of one text, and only the verdicts are acted on.
     """
@@ -359,27 +380,45 @@ def _check_sentences(answer: Any, wanted: list[Statement], source: Source) -> li
         problems.append(
             f"these stand, but without the page_index of a page that bears them out: {ranges(lost)}"
         )
+    if empty := {
+        item["number"]
+        for item in sound
+        if item["outcome"] == OWN
+        and item["number"] in known
+        and known[item["number"]].field == "paraphrase"
+    }:
+        problems.append(
+            f"these are 'own', but a paraphrase says something of the source: {ranges(empty)}"
+        )
     faults = [
         known[item["number"]]
         for item in sound
         if item["outcome"] == FAULT and item["number"] in known
     ]
-    for verdict in in_review(answer)[0]:
+    for verdict in verdicts:
         name, said = verdict["part"], verdict["verdict"]
+        fields = set(map(str, verdict.get("fields") or []))
         own = [one for one in faults if one.part == name]
         listed = ranges(one.number for one in own)
         if own and said == "SUPPORTED":
             problems.append(f"{name} is SUPPORTED, but a fault was found in it: sentence {listed}")
-        elif not own and said != "SUPPORTED" and name in PROSE_PARTS:
-            problems.append(f"{name} is {said}, but none of its sentences is marked as a fault")
+        elif not own and said != "SUPPORTED" and (name in PROSE_PARTS or _all_prose(fields)):
+            problems.append(
+                f"{name} is {said}, but none of its sentences is marked as a fault. Mark the one "
+                "that says too much, or that misleads without what is left out"
+            )
         elif (verdict.get("change") or "").strip():
-            named = verdict.get("fields") or []
-            if missed := sorted({one.field for one in own if one.field} - set(named)):
+            if missed := sorted({one.field for one in own if one.field} - fields):
                 problems.append(
                     f"{name}: a fault was found in its {' and '.join(missed)}, so 'fields' has to "
                     "name it"
                 )
     return problems
+
+
+def _all_prose(fields: set[str]) -> bool:
+    """Say whether a verdict on a point is about its sentences alone, and not its quotation."""
+    return bool(fields) and fields <= set(PROSE_FIELDS)
 
 
 def check_review(answer: Any, entry: dict, source: Source, new: bool = False) -> list[str]:
@@ -410,10 +449,10 @@ def check_review(answer: Any, entry: dict, source: Source, new: bool = False) ->
             problems.append(f"{name}: a part that is SUPPORTED needs no change")
         if asked and known and not named:
             problems.append(f"{name}: say in 'fields' which of its fields must change")
-        if wrong := [str(field) for field in named if field not in known]:
+        if wrong := [str(field) for field in named if str(field) not in known]:
             problems.append(f"{name} has no field {', '.join(wrong)}")
-    if new and not problems:
-        problems = _check_sentences(answer, statements(parts_of(entry)), source)
+    if new:
+        problems += _check_sentences(answer, sound, statements(parts_of(entry)), source)
     return problems
 
 
@@ -587,9 +626,9 @@ def check_second_reading(
         return problems
     wanted = for_the_last_reader(entry, correction, caution)
     quotable = {**entry, CAUTION: caution}
-    problems = _check_verdicts(in_review(answer)[0], VERDICT, list(wanted), source, quotable)[1]
-    if new and not problems:
-        problems = _check_sentences(answer, statements(wanted), source)
+    sound, problems = _check_verdicts(in_review(answer)[0], VERDICT, list(wanted), source, quotable)
+    if new:
+        problems += _check_sentences(answer, sound, statements(wanted), source)
     return problems
 
 

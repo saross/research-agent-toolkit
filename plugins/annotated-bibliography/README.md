@@ -6,7 +6,7 @@ checked word for word against their sources, by a program**.
 A language model asked for quotations will sometimes invent one, mend one, or give the wrong page.
 Here the quotation under each point has to stand in the source's text, on the page given, or the
 entry is turned down. A longer passage in quotation marks anywhere else has to stand somewhere in
-the source, in what the agents were told of your paper, or in the draft that is being judged. What a
+the source, in what the agents were told of your paper, or in the text that is being judged. What a
 source *means* can't be settled that way. So a second agent, which hasn't seen how the entry was
 made, reads it against the source sentence by sentence, a third corrects what says too much, and a
 fourth reads the corrections once more. What they can't settle is put to you.
@@ -89,7 +89,8 @@ In tests with Claude Opus, papers of 7 to 37 pages took 60,000 to 340,000 tokens
 reading, and 1 to 4 minutes. The lowest was a paper whose draft needed no correction, so that two
 agents were enough. The fourth agent's reading was 20 to 25% of the whole. A book takes many times
 that. Up to five sources are worked on at a time. These figures are from version 0.1. Since 0.2.0 the
-agents go through each entry sentence by sentence, which takes somewhat more.
+agents go through each entry sentence by sentence, and the fourth reads the whole source if there is a
+caution, which takes more. How much more hasn't been measured.
 
 The agents work at the effort level `high`, whatever level your session has. In a test with version
 0.1.1 on 41 papers, entries written at `high` had about half as many errors as those written at
@@ -102,11 +103,11 @@ agents of the same model, which don't find them all. If the environment variable
 | | Checked by | So |
 | --- | --- | --- |
 | Quotations and their pages | a program | They stand in the text taken from the file, whole words and numbers. Line breaks, spacing, and typographic marks are ignored |
-| Passages of three words or more in quotation marks, in the summary and elsewhere | a program | They stand somewhere in the source, in your own description of the paper, or, where a later agent says something, in the first draft. No page is checked |
-| That the first two agents were given the whole text, and the others the pages that their parts rest on | a program | Given, and not necessarily heeded |
+| Passages of three words or more in quotation marks, in the summary and elsewhere | a program | They stand somewhere in the source, in your own description of the paper, or, where a later agent says something, in the text that it judged. No page is checked |
+| That the first two agents were given the whole text, and the others the pages that their parts and their answers rest on | a program | Given, and not necessarily heeded |
 | That every part was reviewed, and that the review was of this draft of this text | a program | |
 | That corrections changed what the review named, and nothing else | a program | It puts them in itself |
-| That the second agent gave an outcome for every sentence of the draft, and the fourth for every sentence that it read | a program | Given, and not necessarily right |
+| That the second agent gave an outcome for every sentence of the draft, and the fourth for every sentence that it read | a program, since 0.2.0 | Given, and not necessarily right |
 | What the source means | a second agent | A judgement. It catches a good deal, and not everything |
 | Corrected parts, and the second agent's caution about the source as a whole | a fourth agent | Another judgement. `reread = false` in the settings leaves it out |
 | The section named beside a page | nobody | It is a hint. The page was checked |

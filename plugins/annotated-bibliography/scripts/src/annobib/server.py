@@ -157,8 +157,11 @@ class Tools:
         state = project.look(citekey)
         if state.token == request.token:
             needed = {page["page_index"] for page in pages}
-            if role not in READS_ALL:
+            # A caution is about the source as a whole, and often says what it never does.
+            is_on_all = role in READS_ALL or (role == "reread" and state.said["to_read"])
+            if not is_on_all:
                 needed = entries.pages_to_read(state.said) | entries.pages_moved_to(answer)
+                needed |= entries.pages_stood_on(answer)
                 needed &= {page["page_index"] for page in pages}  # another is turned down later
             if unread := sorted(needed - request.pages):
                 raise ProblemError(

@@ -29,6 +29,27 @@ def test_a_text_is_split_where_its_sentences_end() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("text", "count"),
+    [
+        ("Ямите са сто. Едната е празна. Няма дата.", 3),
+        ("Οι λάκκοι είναι δέκα. Ένας είναι κενός.", 2),
+        ("Es waren zehn. Ähnlich viele lagen dort.", 2),
+        ("Il y en a dix. Étant vides, ils n'ont pas de date.", 2),
+        ("Ten pits.\n- One was empty.\n- Two were not.", 3),
+        ("It is so. *Only* one was empty. **Three** were not.", 3),
+        ("It is *so.* Then it ended.", 2),
+        ("They dug by hand. it is written so.", 1),  # a stop that ends no sentence
+        ("Found by J. Smith and A. Ash, pp. 3 ff.", 1),
+        ("See Fig. 2, Tab. 3, and Eq. 4 of Smith et al. for these.", 1),
+        ("One paragraph\n\nand another", 2),
+    ],
+)
+def test_other_languages_lists_and_abbreviations(text, count) -> None:
+    """One too few would let two sentences share an outcome."""
+    assert len(sentences(text)) == count
+
+
 @pytest.mark.parametrize("text", ["One. Two! Three? 4 is a number. “Five.” Six", "- a\n- b", "x"])
 def test_no_word_is_lost_in_splitting(text) -> None:
     assert " ".join(sentences(text)).split() == text.split()
@@ -96,6 +117,8 @@ def changed(project, review, change):
         (lambda m: m[1].update(number=True), "'number' is not a number"),
         (lambda m: m[1].update(more=1), "'more' that isn't known"),
         (lambda m: m[0].update(outcome="fault"), "summary is SUPPORTED, but a fault was found"),
+        (lambda m: m.append({"number": 99, "outcome": "fault"}), "with these numbers: 99"),
+        (lambda m: m[2].update(outcome="own"), "a paraphrase says something of the source: 3"),
     ],
 )
 def test_outcomes_that_are_turned_down(change, said, project, entry, review) -> None:
@@ -130,6 +153,32 @@ def test_a_point_can_be_at_fault_without_a_sentence(project, entry, review) -> N
     assert hand_in(project, "review", {"parts": review, "sentences": all_stand}).step == "correct"
 
 
+def test_not_if_the_verdict_is_about_its_sentences_alone(project, entry, asked) -> None:
+    hand_in(project, "draft", entry)
+
+    def all_stand(made):
+        made[:] = [{"number": one["number"], "outcome": "stands", "page_index": 0} for one in made]
+
+    assert "key_point_2 is OVERREACH, but none of its" in changed(project, asked, all_stand)
+
+
+def test_every_problem_is_told_at_once(project, entry, review) -> None:
+    """An agent that is told of one at a time needs as many tries."""
+    hand_in(project, "draft", entry)
+    review.pop()
+    said = changed(project, review, lambda made: made.pop(0))
+    assert "framing_hook has no verdict" in said and "no outcome for these sentences: 1" in said
+
+
+def test_a_field_that_is_no_name_is_told_so(project, entry, asked) -> None:
+    hand_in(project, "draft", entry)
+    asked[number_of("key_point_2", asked)]["fields"] = [["paraphrase"]]
+    state = project.submit(
+        KEY, "review", project.look(KEY).token, {"parts": asked, "sentences": []}
+    )
+    assert "key_point_2 has no field ['paraphrase']" in state.problems
+
+
 def test_the_field_of_a_faulty_sentence_has_to_be_named(project, entry, asked) -> None:
     """The corrector can't touch any other."""
     hand_in(project, "draft", entry)
@@ -147,15 +196,18 @@ def test_the_field_of_a_faulty_sentence_has_to_be_named(project, entry, asked) -
 
 def test_what_says_nothing_of_the_source_needs_no_page(project, entry, review) -> None:
     hand_in(project, "draft", entry)
-    made = [{"number": one["number"], "outcome": "own"} for one in outcomes(project, review)]
+    made = outcomes(project, review)
+    made[0] = {"number": 1, "outcome": "own"}
     assert hand_in(project, "review", {"parts": review, "sentences": made}).step == "done"
 
 
-def test_the_reader_is_told_how_many_sentences_there_were(project, folder, entry, review) -> None:
-    hand_in(project, "draft", entry)
-    hand_in(project, "review", review)
+def test_the_reader_is_told_what_became_of_the_sentences(finish, folder, entry) -> None:
+    finish()
     count = len(statements(parts_of(entry)))
-    assert f"each of the draft's {count} sentences" in written(folder).read_text(encoding="utf-8")
+    text = written(folder).read_text(encoding="utf-8")
+    assert (
+        f"each of the draft's {count} sentences: {count - 1} stand, 1 are at fault, and 0" in text
+    )
 
 
 # -- The last reader --------------------------------------------------------
@@ -170,8 +222,8 @@ def test_it_reads_a_caution_even_when_nothing_was_corrected(use, folder, entry, 
     text = use("brief", role="reread")
     assert "[1] The source never says how the pits were chosen." in text and "[2] It counts" in text
     assert "Nobody has checked it" in text and "WHAT A REVIEWER SAID" not in text
-    assert "you haven't read any page" in use("submit_reading", parts=[SUPPORTED], fails=True)
-    use("read_pages", first=0, last=0)
+    assert "page_index 0 is left" in use("submit_reading", parts=[SUPPORTED], fails=True)
+    use("read_pages")
     assert use("submit_reading", parts=[SUPPORTED]).startswith("ACCEPTED")
     assert Project(folder).advance(KEY).step == "done"
 
@@ -186,6 +238,90 @@ def test_a_caution_that_it_doubts_is_left_to_the_user(project, folder, entry, re
     to_decide = text.split("## For you to decide")[1].split("## A caution")[0]
     assert "- **Caution:** the second agent gave it, and the second reading calls it" in to_decide
     assert "Another agent read this against the source, and calls it unsupported" in text
+
+
+@pytest.fixture
+def three_pages(folder):
+    """The source, with two more pages."""
+    project = Project(folder)
+    project.prepare(KEY)
+    snapshot = project.snapshot(KEY)
+    first = snapshot["pages"][0]
+    more = [{**first, "page_index": n, "text": f"More of it, on page {n}. " * 40} for n in (1, 2)]
+    project.keep_snapshot(KEY, {**snapshot, "pages": [first, *more]})
+    return project
+
+
+def test_a_caution_is_judged_by_one_who_was_given_the_whole_source(
+    use, three_pages, entry, review
+) -> None:
+    """It is about the source as a whole, and often says what that never does."""
+    hand_in(three_pages, "draft", entry)
+    hand_in(three_pages, "review", {"parts": review, "caution": SAID})
+    use("brief", role="reread")
+    use("read_pages", first=0, last=0)
+    assert "page_index 1 to 2 is left" in use("submit_reading", parts=[SUPPORTED], fails=True)
+    use("read_pages", first=1)
+    assert use("submit_reading", parts=[SUPPORTED]).startswith("ACCEPTED")
+
+
+def test_nothing_stands_by_a_page_that_the_last_reader_was_not_given(
+    use, three_pages, entry, asked, correction, reading
+) -> None:
+    for step, answer in (("draft", entry), ("review", asked), ("correct", correction)):
+        hand_in(three_pages, step, answer)
+    use("brief", role="reread")
+    use("read_pages", first=0, last=0)
+    made = outcomes(three_pages, reading)
+    made[0]["page_index"] = 2
+    said = use("submit_reading", parts=reading, sentences=made, fails=True)
+    assert "page_index 2 is left" in said
+    use("read_pages", first=2, last=2)
+    assert use("submit_reading", parts=reading, sentences=made).startswith("ACCEPTED")
+
+
+@pytest.mark.parametrize("sentences", [5, "x", None, [3], [{}], [{"outcome": "stands"}]])
+def test_outcomes_of_another_shape_do_not_stop_the_server(
+    sentences, use, three_pages, entry, asked, correction, reading
+) -> None:
+    for step, answer in (("draft", entry), ("review", asked), ("correct", correction)):
+        hand_in(three_pages, step, answer)
+    read(use, "reread")
+    said = use("submit_reading", parts=reading, sentences=sentences)
+    assert said.startswith("TURNED DOWN")
+
+
+@pytest.mark.parametrize(
+    ("verdict", "outcome", "said"),
+    [
+        ({"verdict": "UNSUPPORTED", "note": "n"}, "stands", "caution is UNSUPPORTED, but none"),
+        ({"verdict": "SUPPORTED"}, "fault", "caution is SUPPORTED, but a fault was found"),
+    ],
+)
+def test_the_verdict_on_a_caution_follows_from_its_sentences(
+    verdict, outcome, said, project, entry, review
+) -> None:
+    hand_in(project, "draft", entry)
+    hand_in(project, "review", {"parts": review, "caution": SAID})
+    made = [{"number": n, "outcome": outcome, "page_index": 0} for n in (1, 2)]
+    parts = [{"part": "caution", **verdict}]
+    state = hand_in(project, "reread", {"parts": parts, "sentences": made})
+    assert said in " ".join(state.problems)
+
+
+def test_the_last_reader_may_quote_the_caution(project, entry, review) -> None:
+    hand_in(project, "draft", entry)
+    hand_in(project, "review", {"parts": review, "caution": SAID})
+    note = "“never says how the pits were chosen” is wrong: page_index 0 does."
+    doubt = {"part": "caution", "verdict": "UNSUPPORTED", "note": note}
+    assert hand_in(project, "reread", [doubt]).step == "done"
+
+
+def test_without_a_correction_the_account_speaks_of_none(project, folder, entry, review) -> None:
+    hand_in(project, "draft", entry)
+    hand_in(project, "review", {"parts": review, "caution": SAID})
+    hand_in(project, "reread", [SUPPORTED])
+    assert "parts it asked to change" not in written(folder).read_text(encoding="utf-8")
 
 
 def test_it_answers_for_every_sentence_as_well(
