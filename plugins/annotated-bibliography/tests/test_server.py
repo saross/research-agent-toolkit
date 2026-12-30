@@ -394,6 +394,7 @@ def test_an_agent_has_its_own_tools_and_no_others(agent: str) -> None:
         "description",
         "tools",
         "model",
+        "effort",
     ]
     for name in ANSWER[agent]:
         assert f"`{name}`" in text

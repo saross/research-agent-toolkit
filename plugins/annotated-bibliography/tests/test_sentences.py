@@ -2,6 +2,7 @@
 
 import copy
 import json
+from pathlib import Path
 
 import pytest
 from annobib.briefs import brief
@@ -261,3 +262,15 @@ def test_a_kept_review_is_still_looked_at(project, folder, entry, review) -> Non
     given["answer"]["sentences"] = "all stand"
     file.write_text(json.dumps(given))
     assert Project(folder).look(KEY).step == "review"
+
+
+# -- The agents -------------------------------------------------------------
+
+
+def test_all_agents_work_at_the_level_that_was_tested() -> None:
+    """Without a level of their own they would take the session's, which nobody would notice."""
+    agents = sorted((Path(__file__).parent.parent / "agents").glob("*.md"))
+    assert len(agents) == 4
+    for agent in agents:
+        head = agent.read_text(encoding="utf-8").split("---")[1].splitlines()
+        assert "effort: high" in head and "model: opus" in head, agent.name
