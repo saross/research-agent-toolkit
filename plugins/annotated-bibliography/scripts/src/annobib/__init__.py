@@ -10,4 +10,4 @@ quotation stands in it, and on which page, is decided here.
 Developed as "AB+" for two papers by Shawn Ross.
 """
 
-__version__ = "0.1.1"
+__version__ = "0.2.0"
