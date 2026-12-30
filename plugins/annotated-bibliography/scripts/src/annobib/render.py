@@ -171,9 +171,12 @@ def render_entry(done: Finished) -> str:
     ]
     if done.open_parts:
         lines += ["## For you to decide", "", "The agents could not settle this:", ""]
-        lines += [f"- **{spoken(name)}:** {inline(why)}" for name, why in done.open_parts.items()]
+        for name, why in done.open_parts.items():
+            if name == entries.CAUTION:  # it stands here alone, so that nobody reads it as sound
+                why = f"“{one_line(done.caution)}” Here {why}"
+            lines.append(f"- **{spoken(name)}:** {inline(why)}")
         lines += [""]
-    if done.caution:
+    if done.caution and entries.CAUTION not in done.open_parts:
         lines += ["## A caution from the second agent", "", prose(done.caution), ""]
         lines += [f"*{_who_read_the_caution(done)} A program looked up its longer quotations.*", ""]
     lines += ["## Summary", "", prose(entry["summary"]), ""]
@@ -210,15 +213,9 @@ def render_entry(done: Finished) -> str:
 
 
 def _who_read_the_caution(done: Finished) -> str:
-    """Return who checked the second agent's caution, and what came of it."""
-    for item in done.second or []:
-        if item["part"] == entries.CAUTION:
-            if item["verdict"] == "SUPPORTED":
-                return "Another agent read this against the source, and supports it."
-            return (
-                f"Another agent read this against the source, and calls it "
-                f"{item['verdict'].lower()}: see above."
-            )
+    """Return who checked the second agent's caution, if nobody doubted it."""
+    if any(item["part"] == entries.CAUTION for item in done.second or []):
+        return "Another agent read this against the source, and supports it."
     return "No other agent checked this."
 
 
@@ -247,9 +244,9 @@ def _account(done: Finished) -> list[str]:
     if count := sum(done.outcomes.values()):
         stand, fault, own = (done.outcomes[it] for it in entries.OUTCOMES)
         lines.append(
-            f"- **Sentence by sentence:** the second agent gave an outcome for each of the draft's "
-            f"{count} sentences: {stand} stand, {fault} are at fault, and {own} say nothing of the "
-            "source. A program saw to it that none was left out."
+            f"- **Sentence by sentence:** the second agent gave an outcome for each of the {count} "
+            f"numbered sentences of the draft: {stand} stand, {fault} are at fault, and {own} say "
+            "nothing of the source. A program saw to it that none was left out."
         )
     if asked and done.second is None:
         lines.append(

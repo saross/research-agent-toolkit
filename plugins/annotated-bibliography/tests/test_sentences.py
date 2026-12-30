@@ -134,14 +134,12 @@ def test_a_review_without_outcomes_is_turned_down(given, project, entry, review)
     assert state.step == "review" and "sentence" in " ".join(state.problems)
 
 
-def test_a_part_at_fault_needs_a_sentence_at_fault(project, entry, review) -> None:
+def test_a_part_can_mislead_while_each_of_its_sentences_stands(project, entry, review) -> None:
+    """By what it leaves out. A sentence that is true must not have to be called a fault for it."""
     hand_in(project, "draft", entry)
-    review[0].update(verdict="OVERREACH", note="n", change="c")
-
-    def all_stand(made):
-        made[0].update(outcome="stands", page_index=0)
-
-    assert "summary is OVERREACH, but none of its sentences" in changed(project, review, all_stand)
+    given = outcomes(project, review)
+    review[0].update(verdict="OVERREACH", note="It leaves out the ditches.", change="Add them.")
+    assert hand_in(project, "review", {"parts": review, "sentences": given}).step == "correct"
 
 
 def test_a_point_can_be_at_fault_without_a_sentence(project, entry, review) -> None:
@@ -151,15 +149,6 @@ def test_a_point_can_be_at_fault_without_a_sentence(project, entry, review) -> N
     review[number_of("key_point_1", review)].update(given)
     all_stand = [{**one, "outcome": "stands", "page_index": 0} for one in outcomes(project, review)]
     assert hand_in(project, "review", {"parts": review, "sentences": all_stand}).step == "correct"
-
-
-def test_not_if_the_verdict_is_about_its_sentences_alone(project, entry, asked) -> None:
-    hand_in(project, "draft", entry)
-
-    def all_stand(made):
-        made[:] = [{"number": one["number"], "outcome": "stands", "page_index": 0} for one in made]
-
-    assert "key_point_2 is OVERREACH, but none of its" in changed(project, asked, all_stand)
 
 
 def test_every_problem_is_told_at_once(project, entry, review) -> None:
@@ -205,9 +194,7 @@ def test_the_reader_is_told_what_became_of_the_sentences(finish, folder, entry) 
     finish()
     count = len(statements(parts_of(entry)))
     text = written(folder).read_text(encoding="utf-8")
-    assert (
-        f"each of the draft's {count} sentences: {count - 1} stand, 1 are at fault, and 0" in text
-    )
+    assert f"each of the {count} numbered sentences of the draft: {count - 1} stand" in text
 
 
 # -- The last reader --------------------------------------------------------
@@ -235,9 +222,11 @@ def test_a_caution_that_it_doubts_is_left_to_the_user(project, folder, entry, re
     state = hand_in(project, "reread", [doubt])
     assert state.step == "done" and "for you to decide: caution" in state.remarks
     text = written(folder).read_text(encoding="utf-8")
-    to_decide = text.split("## For you to decide")[1].split("## A caution")[0]
-    assert "- **Caution:** the second agent gave it, and the second reading calls it" in to_decide
-    assert "Another agent read this against the source, and calls it unsupported" in text
+    to_decide = text.split("## For you to decide")[1].split("## Summary")[0]
+    assert "- **Caution:** “The source never says how the pits were chosen." in to_decide
+    assert "the second reading calls it unsupported: Page_index 0 says how." in to_decide
+    assert "## A caution" not in text and text.count("never says how the pits") == 1
+    assert not [remark for remark in state.remarks if "at the top" in remark]
 
 
 @pytest.fixture
@@ -291,22 +280,12 @@ def test_outcomes_of_another_shape_do_not_stop_the_server(
     assert said.startswith("TURNED DOWN")
 
 
-@pytest.mark.parametrize(
-    ("verdict", "outcome", "said"),
-    [
-        ({"verdict": "UNSUPPORTED", "note": "n"}, "stands", "caution is UNSUPPORTED, but none"),
-        ({"verdict": "SUPPORTED"}, "fault", "caution is SUPPORTED, but a fault was found"),
-    ],
-)
-def test_the_verdict_on_a_caution_follows_from_its_sentences(
-    verdict, outcome, said, project, entry, review
-) -> None:
+def test_a_fault_in_a_caution_is_not_passed_over(project, entry, review) -> None:
     hand_in(project, "draft", entry)
     hand_in(project, "review", {"parts": review, "caution": SAID})
-    made = [{"number": n, "outcome": outcome, "page_index": 0} for n in (1, 2)]
-    parts = [{"part": "caution", **verdict}]
-    state = hand_in(project, "reread", {"parts": parts, "sentences": made})
-    assert said in " ".join(state.problems)
+    made = [{"number": n, "outcome": "fault"} for n in (1, 2)]
+    state = hand_in(project, "reread", {"parts": [SUPPORTED], "sentences": made})
+    assert "caution is SUPPORTED, but a fault was found in it: sentence 1 to 2" in state.problems
 
 
 def test_the_last_reader_may_quote_the_caution(project, entry, review) -> None:
@@ -395,9 +374,16 @@ def test_a_kept_review_is_still_looked_at(project, folder, entry, review) -> Non
     damaged["answer"]["parts"].pop()
     file.write_text(json.dumps(damaged))
     assert Project(folder).look(KEY).step == "review"
-    given["answer"]["sentences"] = "all stand"
+    whole = given["answer"]["sentences"]
+    stands = {"number": 1, "outcome": "stands", "page_index": 0}
+    bare, other = {"number": 1, "outcome": "stands"}, {**stands, "outcome": "x"}
+    for damage in ("all stand", [{}], whole[1:], [*whole, whole[0]], [other], [bare]):
+        given["answer"]["sentences"] = damage
+        file.write_text(json.dumps(given))
+        assert Project(folder).look(KEY).step == "review", damage
+    given["answer"]["sentences"] = whole
     file.write_text(json.dumps(given))
-    assert Project(folder).look(KEY).step == "review"
+    assert Project(folder).look(KEY).step == "done"
 
 
 # -- The agents -------------------------------------------------------------
