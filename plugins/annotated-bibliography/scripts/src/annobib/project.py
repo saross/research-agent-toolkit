@@ -11,7 +11,7 @@ Each answer of an agent is kept under a name that is made from what it answers:
     NAME.draft-<text>.json           first agent; <text> stands for that very text
     NAME.review-<draft>.json         second; <draft> for that very draft
     NAME.correction-<review>.json    third, when a change was asked for
-    NAME.reading-<correction>.json   fourth, on what the correction touched
+    NAME.reading-<correction>.json   fourth, on what the correction touched, and on a caution
 
 So an old review can't vouch for a new draft: under the new draft's name there
 is no review yet. Nothing is overwritten, and nothing has to be declared stale.
@@ -277,8 +277,8 @@ class Project:
 
         for step in ("draft", "review", "correct", "reread"):
             if step == "correct" and not entries.changes(said["review"]):
-                break
-            if step == "reread" and not self.settings.reread:
+                continue
+            if step == "reread" and not (self.settings.reread and self._is_left(said)):
                 break
             answer, made, problems = self._answer(citekey, step, token)
             if made is not None:
@@ -289,28 +289,49 @@ class Project:
             said[ANSWERS[step]] = answer
             if step == "review":
                 said["review"], said["caution"] = entries.in_review(answer)
+                # A caution from before 0.2.0 was never to be read again: its entry is finished.
+                is_new = entries.goes_by_sentence(answer)
+                said["to_read"] = said["caution"] if is_new else ""
+                said["sentences"] = len(answer["sentences"]) if is_new else 0
+            elif step == "reread":
+                said["reading"] = entries.in_review(answer)[0]
             said.setdefault("made", []).append(made)
             token = _digest(token, answer)
         return State(citekey, "done", said=said)
 
+    @staticmethod
+    def _is_left(said: dict[str, Any]) -> bool:
+        """Say whether there is something for the last reader: a corrected part, or a caution."""
+        return bool(entries.to_read_again(said.get("correction") or {}) or said["to_read"])
+
     def check(
-        self, step: str, answer: Any, said: dict[str, Any], source: entries.Source
+        self,
+        step: str,
+        answer: Any,
+        said: dict[str, Any],
+        source: entries.Source,
+        new: bool = False,
     ) -> list[str]:
-        """Return what is wrong with an agent's answer, given what the agents before it said."""
+        """
+        Return what is wrong with an agent's answer, given what the agents before it said.
+
+        `new` is for an answer that comes in now, of which more is wanted than of an old one.
+        """
         clusters = self.settings.clusters
         if step == "draft":
             return entries.check_entry(answer, clusters, source)
         draft = said["draft"]
         if step == "review":
-            return entries.check_review(answer, draft, source)
+            return entries.check_review(answer, draft, source, new)
         if step == "correct":
             problems = entries.check_correction(answer, draft, said["review"])
             if problems:
                 return problems
             problems = entries.check_entry(entries.corrected(draft, answer), clusters, source)
             return problems + entries.check_reasons(answer, source, draft)
-        entry = entries.corrected(draft, said["correction"])
-        return entries.check_second_reading(answer, said["correction"], entry, source)
+        correction = said.get("correction") or {}
+        entry = entries.corrected(draft, correction)
+        return entries.check_second_reading(answer, correction, entry, source, said["to_read"], new)
 
     def quotable(self, citekey: str) -> entries.Source:
         """Return what an entry on a source may quote."""
@@ -375,7 +396,7 @@ class Project:
         source = self.quotable(citekey)
         for made in state.said.get("made", []):
             source.also(made.get("own_words", ""))
-        problems = self.check(step, answer, state.said, source)
+        problems = self.check(step, answer, state.said, source, new=True)
         refused = self.path(citekey, "refused.json")
         if problems:
             self._dump(refused, {"token": token, "problems": problems, "answer": answer})
@@ -436,6 +457,7 @@ class Project:
             model=made.get("model", ""),
             notices=self._notices(citekey, said["made"]),
             caution=said["caution"],
+            sentences=said["sentences"],
         )
 
     def _notices(self, citekey: str, made: list[dict]) -> list[str]:

@@ -222,9 +222,8 @@ def test_a_new_record_of_the_source_is_pointed_out(old, new, finish, folder) -> 
 def test_pictures_of_a_file_that_has_changed(project, folder, entry, review) -> None:
     """A figure can change, and the words stay the same."""
     hand_in(project, "draft", entry)
-    token = project.look(KEY).token
     told = {"paper": project.paper, "pictures": [0, 4]}
-    assert project.submit(KEY, "review", token, review, told).remarks == ()
+    assert hand_in(project, "review", review, told).remarks == ()
     source = folder / "papers" / f"{KEY}.html"
     source.write_text(source.read_text() + "<!-- a new figure -->")
     state = Project(folder).prepare(KEY)

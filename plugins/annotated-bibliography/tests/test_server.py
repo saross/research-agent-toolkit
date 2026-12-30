@@ -9,7 +9,7 @@ import pytest
 from annobib import __version__, server
 from annobib.project import Project
 from annobib.server import Tools, answer, call, described, serve
-from pits import KEY, kept, number_of, read
+from pits import KEY, hand_in, kept, number_of, read
 
 PLUGIN = Path(__file__).parent.parent
 
@@ -165,7 +165,7 @@ def test_nobody_corrects_or_rereads_unread(
     project = Project(folder)
     answers = {"draft": entry, "review": asked, "correct": correction}
     for step in list(answers)[: 2 if role == "correct" else 3]:
-        project.submit(KEY, step, project.look(KEY).token, answers[step])
+        hand_in(project, step, answers[step])
     name, given = {
         "correct": ("submit_correction", {"changes": correction["changes"]}),
         "reread": ("submit_reading", {"parts": reading}),
@@ -180,7 +180,7 @@ def test_a_statement_on_the_whole_needs_a_page_as_well(use, folder, entry, revie
     review[0].update(verdict="OVERREACH", note="n", change="c")
     project = Project(folder)
     for step, answer_ in (("draft", entry), ("review", review)):
-        project.submit(KEY, step, project.look(KEY).token, answer_)
+        hand_in(project, step, answer_)
     use("brief", role="correct")
     made = [{"part": "summary", "value": "Better."}]
     assert "you haven't read any page" in use("submit_correction", changes=made, fails=True)
@@ -246,7 +246,7 @@ def test_a_corrector_sees_the_page_that_it_moves_a_quotation_to(use, folder, ent
     given = {"verdict": "OVERREACH", "note": "n", "fields": ["page_index"], "change": "Page 1."}
     review[number_of("key_point_2", review)].update(given)
     for step, answer_ in (("draft", entry), ("review", review)):
-        project.submit(KEY, step, project.look(KEY).token, answer_)
+        hand_in(project, step, answer_)
     use("brief", role="correct")
     use("read_pages", first=0, last=0)
     made = {"part": "key_point_2", "field": "page_index"}
@@ -263,7 +263,7 @@ def test_a_corrector_sees_the_page_that_it_moves_a_quotation_to(use, folder, ent
 def test_a_correction_that_is_none_is_told_so(changes, use, folder, entry, asked) -> None:
     project = Project(folder)
     for step, answer_ in (("draft", entry), ("review", asked)):
-        project.submit(KEY, step, project.look(KEY).token, answer_)
+        hand_in(project, step, answer_)
     use("brief", role="correct")
     use("read_pages")
     assert use("submit_correction", changes=changes).startswith("TURNED DOWN")

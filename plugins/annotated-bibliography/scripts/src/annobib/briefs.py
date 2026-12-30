@@ -15,6 +15,7 @@ from . import entries
 from .bibtex import citation
 from .project import Project, State
 from .settings import ProblemError
+from .statements import numbered
 
 ROLES = ("draft", "review", "correct", "reread")
 RAISED_RULE = (
@@ -68,7 +69,10 @@ def _shown(value: object) -> str:
 def _for_the_reviewer(project: Project, state: State) -> list[str]:
     """Return what the second agent needs besides the source."""
     draft, citekey = state.said["draft"], state.citekey
-    lines = ["", "THE DRAFT", _shown(draft)]
+    parts = entries.parts_of(draft)
+    lines = ["", "THE DRAFT, WITH A NUMBER BEFORE EVERY SENTENCE THAT NEEDS AN OUTCOME"]
+    for name, shown in numbered(parts).items():
+        lines += ["", f"{name}:", *(f"  {line}" for line in shown)]
     own = entries.is_from_authors(project.bibliography[citekey], project.settings.authors)
     if own:
         lines.append(
@@ -76,7 +80,7 @@ def _for_the_reviewer(project: Project, state: State) -> list[str]:
             "paper. Drafts flatter such sources. Look hardest at what it claims to show."
         )
     lines += ["", "Give one verdict on each of these parts, by these names:"]
-    for name in entries.parts_of(draft):
+    for name in parts:
         fields = ", ".join(entries.fields_of(name))
         lines.append(f"- {name}" + (f" (fields: {fields})" if fields else ""))
     return lines
@@ -96,12 +100,17 @@ def _after_the_review(state: State, role: str) -> list[str]:
                 f"  CHANGE: {item['change']}",
             ]
         return lines
-    correction = state.said["correction"]
-    after = entries.parts_of(entries.corrected(draft, correction))
+    correction, caution = state.said.get("correction") or {}, state.said["to_read"]
+    entry = entries.corrected(draft, correction)
     declined = {item["part"]: item["reason"] for item in correction.get("declined") or []}
-    lines = ["", "GIVE ONE VERDICT ON EACH OF THESE PARTS, AS THEY NOW STAND"]
-    for name in entries.to_read_again(correction):
-        lines += ["", f"{name}, AS IT NOW STANDS:", _shown(after[name])]
+    lines = ["", "GIVE ONE VERDICT ON EACH OF THESE PARTS, AS THEY NOW STAND, AND AN OUTCOME FOR"]
+    lines += ["EVERY SENTENCE WITH A NUMBER"]
+    wanted = numbered(entries.for_the_last_reader(entry, correction, caution))
+    for name, shown in wanted.items():
+        lines += ["", f"{name}, AS IT NOW STANDS:", *(f"  {line}" for line in shown)]
+        if name == entries.CAUTION:
+            lines += ["A reviewer gave this, on the source as a whole. Nobody has checked it."]
+            continue
         lines += [f"WHAT A REVIEWER SAID OF THE DRAFT: {asked[name].get('note', '')}"]
         if name in declined:
             lines += [f"The change was DECLINED: {declined[name]}"]

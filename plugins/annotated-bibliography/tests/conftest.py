@@ -23,6 +23,7 @@ from pits import (  # noqa: E402
     SETTINGS,
     hand_in,
     number_of,
+    outcomes,
     ticket_in,
 )
 
@@ -190,6 +191,12 @@ def use(folder: Path):
         given = (
             {"folder": str(folder), "citekey": KEY} if name == "brief" else {"ticket": run.ticket}
         )
+        if name in ("submit_review", "submit_reading") and "sentences" not in arguments:
+            # As a careful agent would. A test of the outcomes gives its own.
+            step = Project(folder).look(KEY).step
+            is_its_turn = step == {"submit_review": "review", "submit_reading": "reread"}[name]
+            parts = arguments.get("parts")
+            given["sentences"] = outcomes(Project(folder), parts) if is_its_turn else []
         result = call(tools, name, {**given, **arguments})
         assert bool(result.get("isError")) is fails, result
         text = result["content"][0]["text"]

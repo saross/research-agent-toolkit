@@ -49,6 +49,7 @@ class Finished:
     model: str
     notices: list[str]  # what has changed since, and doesn't undo it
     caution: str = ""  # the second agent's, about the source as a whole
+    sentences: int = 0  # how many the second agent went through one by one; 0 before 0.2.0
 
     @cached_property
     def open_parts(self) -> dict[str, str]:
@@ -173,7 +174,7 @@ def render_entry(done: Finished) -> str:
         lines += [""]
     if done.caution:
         lines += ["## A caution from the second agent", "", prose(done.caution), ""]
-        lines += ["*No other agent checked this. A program looked up its longer quotations.*", ""]
+        lines += [f"*{_who_read_the_caution(done)} A program looked up its longer quotations.*", ""]
     lines += ["## Summary", "", prose(entry["summary"]), ""]
     lines += ["## Where it stands towards the paper", "", prose(entry["positioning"]), ""]
     lines += ["## Key points", ""]
@@ -207,6 +208,19 @@ def render_entry(done: Finished) -> str:
     return "\n".join(lines + account) + "\n"
 
 
+def _who_read_the_caution(done: Finished) -> str:
+    """Return who checked the second agent's caution, and what came of it."""
+    for item in done.second or []:
+        if item["part"] == entries.CAUTION:
+            if item["verdict"] == "SUPPORTED":
+                return "Another agent read this against the source, and supports it."
+            return (
+                f"Another agent read this against the source, and calls it "
+                f"{item['verdict'].lower()}: see above."
+            )
+    return "No other agent checked this."
+
+
 def inline_citation(source: dict[str, str]) -> str:
     """Return a citation from the user's own BibTeX file, with stray markup made harmless."""
     return re.sub(r"([\[\]<`])", r"\\\1", citation(source))
@@ -217,6 +231,7 @@ def _account(done: Finished) -> list[str]:
     asked = entries.changes(done.review)
     touched = entries.to_read_again(done.correction)
     count = len(entries.quotations(done.entry))
+    again = [item for item in done.second or [] if item["part"] != entries.CAUTION]
     lines = [
         "## How this was checked",
         "",
@@ -228,6 +243,11 @@ def _account(done: Finished) -> list[str]:
         "- **Meaning, by a second agent** that saw the source and the draft, and not how the "
         f"draft was made: {entries.tally(done.review)}. This is a judgement, not a proof.",
     ]
+    if done.sentences:
+        lines.append(
+            f"- **Sentence by sentence:** the second agent gave an outcome for each of the "
+            f"draft's {done.sentences} sentences, and the program saw to it that none was left out."
+        )
     if asked and done.second is None:
         lines.append(
             f"- **The {len(touched)} parts it asked to change** were not read by anyone after that."
@@ -235,7 +255,7 @@ def _account(done: Finished) -> list[str]:
     elif asked:
         lines.append(
             f"- **The {len(touched)} parts it asked to change** were read once more by another "
-            f"agent: {entries.tally(done.second)}."
+            f"agent: {entries.tally(again)}."
         )
     lines += [f"- **Changed since:** {inline(notice)}" for notice in done.notices]
     lines += [f"- **Caution about the text:** {inline(it)}" for it in done.reading.cautions]

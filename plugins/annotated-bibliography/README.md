@@ -8,8 +8,8 @@ Here the quotation under each point has to stand in the source's text, on the pa
 entry is turned down. A longer passage in quotation marks anywhere else has to stand somewhere in
 the source, in what the agents were told of your paper, or in the draft that is being judged. What a
 source *means* can't be settled that way. So a second agent, which hasn't seen how the entry was
-made, reads it against the source, a third corrects what says too much, and a fourth reads the
-corrections once more. What they can't settle is put to you.
+made, reads it against the source sentence by sentence, a third corrects what says too much, and a
+fourth reads the corrections once more. What they can't settle is put to you.
 
 ## What you get
 
@@ -21,7 +21,8 @@ For each source, a Markdown file with:
 - **what is left for you to decide,** if anything: a correction that was declined, one that the last
   reader still doubts, or a statement that the source can't confirm;
 - **a caution from the second agent,** if it has one, about the source as a whole: which cases its
-  main figure covers, or what it never says. No other agent checks that, and the entry says so;
+  main figure covers, or what it never says. The fourth agent checks it, and the entry says what came
+  of that;
 - an account of how it was checked: what the second agent questioned, and what was done about it.
 
 And an index of all of them, by the strands of your literature review.
@@ -98,9 +99,9 @@ that. Up to five sources are worked on at a time.
 | That the first two agents were given the whole text, and the others the pages that their parts rest on | a program | Given, and not necessarily heeded |
 | That every part was reviewed, and that the review was of this draft of this text | a program | |
 | That corrections changed what the review named, and nothing else | a program | It puts them in itself |
+| That the second agent gave an outcome for every sentence of the draft, and the fourth for every sentence that it read | a program | Given, and not necessarily right |
 | What the source means | a second agent | A judgement. It catches a good deal, and not everything |
-| The second agent's caution about the source as a whole | nobody | Only the longer passages it quotes are looked up, by a program |
-| Corrected parts | a fourth agent | Another judgement. `reread = false` in the settings leaves it out |
+| Corrected parts, and the second agent's caution about the source as a whole | a fourth agent | Another judgement. `reread = false` in the settings leaves it out |
 | The section named beside a page | nobody | It is a hint. The page was checked |
 | Whether the best points were chosen | nobody | That is for you |
 

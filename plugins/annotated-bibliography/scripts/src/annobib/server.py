@@ -32,6 +32,7 @@ from .briefs import ROLES, brief
 from .pages import draw, is_pdf
 from .project import Project, State, once
 from .settings import ProblemError
+from .statements import ranges
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 #: Characters of a source in one answer. Claude Code cuts a tool's text off at the most it allows,
@@ -161,7 +162,7 @@ class Tools:
                 needed &= {page["page_index"] for page in pages}  # another is turned down later
             if unread := sorted(needed - request.pages):
                 raise ProblemError(
-                    f"you haven't been given all that you judge: page_index {_ranges(unread)} is "
+                    f"you haven't been given all that you judge: page_index {ranges(unread)} is "
                     "left. Read it, think again, and then submit"
                 )
             if not request.pages:
@@ -182,12 +183,14 @@ class Tools:
             raise ProblemError("no draft was turned down here. Submit a whole one")
         return self._submit(ticket, "draft", _mended(entry, _as_texts(changes)))
 
-    def submit_review(self, ticket: str, parts: list, caution: str = "") -> Content:
+    def submit_review(
+        self, ticket: str, parts: list, sentences: list, caution: str = ""
+    ) -> Content:
         """Take in a review."""
         if isinstance(caution, str):
             caution = caution.strip()
-        answer = {"parts": parts, "caution": caution} if caution else parts
-        return self._submit(ticket, "review", answer)
+        answer = {"parts": parts, "sentences": sentences}
+        return self._submit(ticket, "review", {**answer, "caution": caution} if caution else answer)
 
     def submit_correction(
         self, ticket: str, changes: list, declined: list | None = None
@@ -196,9 +199,9 @@ class Tools:
         answer = {"changes": _as_texts(changes), "declined": declined or []}
         return self._submit(ticket, "correct", answer)
 
-    def submit_reading(self, ticket: str, parts: list) -> Content:
+    def submit_reading(self, ticket: str, parts: list, sentences: list) -> Content:
         """Take in a second reading."""
-        return self._submit(ticket, "reread", parts)
+        return self._submit(ticket, "reread", {"parts": parts, "sentences": sentences})
 
 
 def _said(role: str, state: State) -> str:
@@ -209,17 +212,6 @@ def _said(role: str, state: State) -> str:
         return "\n".join(lines + [f"- {problem}" for problem in state.problems])
     remarks = [f"- {remark}" for remark in state.remarks]
     return "\n".join(["ACCEPTED. Your work is done; you needn't change it.", *remarks])
-
-
-def _ranges(numbers: list[int]) -> str:
-    """Return numbers in order as ranges, such as `3, 7 to 9`."""
-    runs: list[list[int]] = []
-    for number in numbers:
-        if runs and number == runs[-1][-1] + 1:
-            runs[-1].append(number)
-        else:
-            runs.append([number])
-    return ", ".join(f"{run[0]} to {run[-1]}" if len(run) > 1 else f"{run[0]}" for run in runs)
 
 
 def _as_texts(changes: Any) -> Any:
@@ -314,13 +306,14 @@ DESCRIBED: dict[str, tuple[str, dict[str, dict], list[str]]] = {
         ["changes"],
     ),
     "submit_review": (
-        "Hand in your review: one verdict on every part that the brief lists, and a caution about "
-        "the source as a whole, if you have one.",
+        "Hand in your review: an outcome for every numbered sentence, one verdict on every part "
+        "that the brief lists, and a caution about the source as a whole, if you have one.",
         {
+            "sentences": _listed(entries.SENTENCE),
             "parts": _listed(entries.REVIEWED),
             "caution": {"type": "string", "description": entries.REVIEW["caution"][2]},
         },
-        ["parts"],
+        ["sentences", "parts"],
     ),
     "submit_correction": (
         "Hand in your corrections: each field that you change, with its whole new text, and each "
@@ -329,9 +322,10 @@ DESCRIBED: dict[str, tuple[str, dict[str, dict], list[str]]] = {
         ["changes"],
     ),
     "submit_reading": (
-        "Hand in your verdicts: one on every part that the brief lists.",
-        {"parts": _listed(entries.VERDICT)},
-        ["parts"],
+        "Hand in your reading: an outcome for every numbered sentence, and one verdict on every "
+        "part that the brief lists.",
+        {"sentences": _listed(entries.SENTENCE), "parts": _listed(entries.VERDICT)},
+        ["sentences", "parts"],
     ),
 }
 
