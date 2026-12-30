@@ -6,6 +6,7 @@ description: >
   and a citekey. Not for general summaries.
 tools: mcp__plugin_annotated-bibliography_annobib__brief, mcp__plugin_annotated-bibliography_annobib__read_pages, mcp__plugin_annotated-bibliography_annobib__look_at_page, mcp__plugin_annotated-bibliography_annobib__submit_draft, mcp__plugin_annotated-bibliography_annobib__mend_draft
 model: opus
+effort: high
 ---
 
 # Draft one entry

@@ -6,6 +6,7 @@ description: >
   a citekey.
 tools: mcp__plugin_annotated-bibliography_annobib__brief, mcp__plugin_annotated-bibliography_annobib__read_pages, mcp__plugin_annotated-bibliography_annobib__look_at_page, mcp__plugin_annotated-bibliography_annobib__submit_correction
 model: opus
+effort: high
 ---
 
 # Correct one entry

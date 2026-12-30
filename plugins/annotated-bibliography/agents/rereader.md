@@ -6,6 +6,7 @@ description: >
   command, with a project folder and a citekey.
 tools: mcp__plugin_annotated-bibliography_annobib__brief, mcp__plugin_annotated-bibliography_annobib__read_pages, mcp__plugin_annotated-bibliography_annobib__look_at_page, mcp__plugin_annotated-bibliography_annobib__submit_reading
 model: opus
+effort: high
 ---
 
 # Read the corrected parts again

@@ -88,7 +88,14 @@ part of this repository.
 In tests with Claude Opus, papers of 7 to 37 pages took 60,000 to 340,000 tokens each, mostly for
 reading, and 1 to 4 minutes. The lowest was a paper whose draft needed no correction, so that two
 agents were enough. The fourth agent's reading was 20 to 25% of the whole. A book takes many times
-that. Up to five sources are worked on at a time.
+that. Up to five sources are worked on at a time. These figures are from version 0.1. Since 0.2.0 the
+agents go through each entry sentence by sentence, which takes somewhat more.
+
+The agents work at the effort level `high`, whatever level your session has. In a test with version
+0.1.1 on 41 papers, entries written at `high` had about half as many errors as those written at
+`medium`, for 15% more, and `xhigh` wasn't shown to do better. The errors were counted by other
+agents of the same model, which don't find them all. If the environment variable
+`CLAUDE_CODE_EFFORT_LEVEL` is set, it takes precedence.
 
 ## What the checks show, and what they don't
 
