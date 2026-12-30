@@ -12,8 +12,8 @@ output = "annotated-bibliography"
 # Which Claude model the agents use: opus, sonnet, or haiku.
 # model = "opus"
 
-# Whether a fourth agent reads the corrected parts once more. Without it nobody does, and the entry
-# says so.
+# Whether a fourth agent reads the corrected parts once more, and the second agent's caution. Without
+# it nobody does, and the entry says so.
 # reread = true
 
 [paper]

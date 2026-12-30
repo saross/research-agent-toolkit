@@ -12,7 +12,8 @@ corrected fields into the draft, so nothing else can change on the way.
 Every part of an entry has a name, such as `key_point_2` or `summary`, and
 exactly one verdict is wanted on each. In earlier use reviews gave numbers,
 some counted from 0 and some from 1, and more than half gave no verdict on the
-summary, and nobody noticed.
+summary, and nobody noticed. Since 0.2.0 an outcome is wanted for every sentence
+as well (`statements.py`), and it has to agree with the verdict on its part.
 
 The checks return every problem at once, in words that can go back to the agent.
 """
@@ -25,9 +26,14 @@ from typing import Any
 
 from .matching import QUOTED_WORDS, for_matching, is_quoted_from, quoted_passages, stands_in
 from .sources import surname
+from .statements import PROSE_PARTS, Statement, ranges, statements
 
 STANCES = ("supports", "complicates", "extends")
 VERDICTS = ("SUPPORTED", "OVERREACH", "UNSUPPORTED", "NOT CHECKABLE")
+#: What a reader says of one sentence.
+OUTCOMES = STANDS, FAULT, OWN = ("stands", "fault", "own")
+#: The name under which the last reader judges the reviewer's caution.
+CAUTION = "caution"
 FEWEST_POINTS, MOST_POINTS = 3, 7
 SUMMARY_WORDS = (300, 500)  # a target, not a limit
 
@@ -69,8 +75,22 @@ REVIEWED: Fields = {
     "fields": (list, False, "for a point or the framing hook: which of its fields must change"),
     "change": (str, False, "exactly what to replace, and with what"),
 }
+SENTENCE: Fields = {
+    "number": (int, True, "the sentence's number in the brief"),
+    "outcome": (
+        str,
+        True,
+        "stands: the source bears it out; fault: it doesn't, or not as much; own: it says nothing "
+        "of the source",
+    ),
+    "page_index": (int, False, "for a sentence that stands: the page that bears it out"),
+}
+_PARTS = (list, True, "one verdict on every part that the brief lists")
+#: Reviews and readings from before 0.2.0 have none, and hold without them.
+_SENTENCES = (list, False, "one outcome for every numbered sentence in the brief")
+READING: Fields = {"parts": _PARTS, "sentences": _SENTENCES}
 REVIEW: Fields = {
-    "parts": (list, True, "one verdict on every part that the brief lists"),
+    **READING,
     "caution": (
         str,
         False,
@@ -297,14 +317,72 @@ def in_review(answer: Any) -> tuple[Any, str]:
     """
     Return a review's verdicts, and its caution about the source as a whole, or "".
 
-    A review without a caution is the list of its verdicts alone, as every one was before 0.1.1.
+    Before 0.2.0 a review without a caution was the list of its verdicts alone, and so was every
+    second reading.
     """
     if isinstance(answer, dict):
         return answer.get("parts"), answer.get("caution") or ""
     return answer, ""
 
 
-def check_review(answer: Any, entry: dict, source: Source) -> list[str]:
+def goes_by_sentence(answer: Any) -> bool:
+    """Say whether a review or reading is of 0.2.0 or later, with an outcome for every sentence."""
+    return isinstance(answer, dict) and "sentences" in answer
+
+
+def _check_sentences(answer: Any, wanted: list[Statement], source: Source) -> list[str]:
+    """
+    Check the outcomes: exactly one for every sentence, and in step with the verdicts.
+
+    The two would else say different things of one text, and only the verdicts are acted on.
+    """
+    if not goes_by_sentence(answer):
+        return ["there are no 'sentences': give an outcome for every numbered sentence"]
+    sound, problems = _objects(answer["sentences"], SENTENCE, "sentence")
+    if problems:
+        return problems
+    numbers = [item["number"] for item in sound]
+    known = {one.number: one for one in wanted}
+    if left := set(known) - set(numbers):
+        problems.append(f"no outcome for these sentences: {ranges(left)}")
+    if twice := {number for number in numbers if numbers.count(number) > 1}:
+        problems.append(f"more than one outcome for these sentences: {ranges(twice)}")
+    if other := set(numbers) - set(known):
+        problems.append(f"there are no sentences with these numbers: {ranges(other)}")
+    if wrong := sorted({item["outcome"] for item in sound} - set(OUTCOMES)):
+        problems.append(f"an outcome is one of {', '.join(OUTCOMES)}, and not {', '.join(wrong)}")
+    if lost := {
+        item["number"]
+        for item in sound
+        if item["outcome"] == STANDS and item.get("page_index") not in source.pages
+    }:
+        problems.append(
+            f"these stand, but without the page_index of a page that bears them out: {ranges(lost)}"
+        )
+    faults = [
+        known[item["number"]]
+        for item in sound
+        if item["outcome"] == FAULT and item["number"] in known
+    ]
+    for verdict in in_review(answer)[0]:
+        name, said = verdict["part"], verdict["verdict"]
+        own = [one for one in faults if one.part == name]
+        listed = ranges(one.number for one in own)
+        if own and said == "SUPPORTED":
+            problems.append(f"{name} is SUPPORTED, but a fault was found in it: sentence {listed}")
+        elif not own and said != "SUPPORTED" and name in PROSE_PARTS:
+            problems.append(f"{name} is {said}, but none of its sentences is marked as a fault")
+        elif (verdict.get("change") or "").strip():
+            named = verdict.get("fields") or []
+            if missed := sorted({one.field for one in own if one.field} - set(named)):
+                problems.append(
+                    f"{name}: a fault was found in its {' and '.join(missed)}, so 'fields' has to "
+                    "name it"
+                )
+    return problems
+
+
+def check_review(answer: Any, entry: dict, source: Source, new: bool = False) -> list[str]:
     """
     Check a review: exactly one verdict on every part of the entry, each backed up.
 
@@ -313,6 +391,9 @@ def check_review(answer: Any, entry: dict, source: Source) -> list[str]:
     one field could bring in a new claim in another.
 
     A caution is only looked through for passages in quotation marks. It stands for no verdict.
+
+    `new` is for a review that comes in now. Only then are its sentences checked: a later version
+    can split a text otherwise, and a review that was complete must not come undone by that.
     """
     if isinstance(answer, dict) and (problems := _shape(answer, REVIEW, "the review")):
         return problems
@@ -331,6 +412,8 @@ def check_review(answer: Any, entry: dict, source: Source) -> list[str]:
             problems.append(f"{name}: say in 'fields' which of its fields must change")
         if wrong := [str(field) for field in named if field not in known]:
             problems.append(f"{name} has no field {', '.join(wrong)}")
+    if new and not problems:
+        problems = _check_sentences(answer, statements(parts_of(entry)), source)
     return problems
 
 
@@ -477,18 +560,46 @@ def pages_moved_to(answer: Any) -> set[int]:
     return {int(value) for value in values if value.isdecimal()}
 
 
-def check_second_reading(parts: Any, correction: dict, entry: dict, source: Source) -> list[str]:
-    """Check a second reading: exactly one verdict on every part that the correction touched."""
-    return _check_verdicts(parts, VERDICT, to_read_again(correction), source, entry)[1]
+def for_the_last_reader(entry: dict, correction: dict, caution: str) -> dict[str, Any]:
+    """
+    Return what the fourth agent reads, by name: the parts that the correction touched or
+    declined, as they now stand, and the reviewer's caution.
+    """
+    parts = parts_of(entry)
+    chosen = {name: parts[name] for name in to_read_again(correction)}
+    return {**chosen, CAUTION: caution} if caution else chosen
+
+
+def check_second_reading(
+    answer: Any,
+    correction: dict,
+    entry: dict,
+    source: Source,
+    caution: str = "",
+    new: bool = False,
+) -> list[str]:
+    """
+    Check a second reading: exactly one verdict on everything that was to be read.
+
+    `new` as for a review.
+    """
+    if isinstance(answer, dict) and (problems := _shape(answer, READING, "the reading")):
+        return problems
+    wanted = for_the_last_reader(entry, correction, caution)
+    quotable = {**entry, CAUTION: caution}
+    problems = _check_verdicts(in_review(answer)[0], VERDICT, list(wanted), source, quotable)[1]
+    if new and not problems:
+        problems = _check_sentences(answer, statements(wanted), source)
+    return problems
 
 
 def to_decide(review: list[dict], correction: dict, second: list[dict] | None) -> dict[str, str]:
     """
     Return what the agents could not settle, by part, with the reason. It is for the user.
 
-    That is a change that was declined, a correction that the second reading
-    did not accept, and a statement that the source can't confirm and that was
-    left standing.
+    That is a change that was declined, a correction or a caution that the
+    second reading did not accept, and a statement that the source can't confirm
+    and that was left standing.
     """
     open_parts = {}
     asked = changes(review)
@@ -510,6 +621,11 @@ def to_decide(review: list[dict], correction: dict, second: list[dict] | None) -
                 f"it was corrected, and the second reading calls it {again['verdict'].lower()}: "
                 f"{again['note']}"
             )
+    if (doubt := read.get(CAUTION)) and doubt["verdict"] != "SUPPORTED":
+        open_parts[CAUTION] = (
+            f"the second agent gave it, and the second reading calls it "
+            f"{doubt['verdict'].lower()}: {doubt['note']}"
+        )
     return open_parts
 
 
@@ -524,7 +640,7 @@ def is_from_authors(entry: dict[str, str], authors: tuple[str, ...]) -> list[str
 # ---------------------------------------------------------------------------
 
 _JSON = {str: "string", int: "integer", list: "array", dict: "object"}
-_CHOICES = {"stance": STANCES, "verdict": VERDICTS}
+_CHOICES = {"stance": STANCES, "verdict": VERDICTS, "outcome": OUTCOMES}
 
 
 def schema(fields: Fields, **inner: Fields) -> dict:

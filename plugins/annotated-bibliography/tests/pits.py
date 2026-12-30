@@ -6,8 +6,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "scripts" / "src"))
 
+from annobib import entries  # noqa: E402
 from annobib.project import Project  # noqa: E402
 from annobib.sources import find_sources  # noqa: E402
+from annobib.statements import Statement, statements  # noqa: E402
 
 KEY = "ash_pits_2020"
 SETTINGS = """bibliography = "refs.bib"
@@ -43,11 +45,57 @@ def number_of(part: str, review: list[dict]) -> int:
     return [item["part"] for item in review].index(part)
 
 
-def hand_in(project: Project, step: str, answer: object):
+def to_judge(project: Project) -> list[Statement]:
+    """Return the sentences that the brief of the reviewer, or of the last reader, numbers."""
+    said = project.look(KEY).said
+    if "review" not in said:
+        return statements(entries.parts_of(said["draft"]))
+    correction = said.get("correction") or {}
+    entry = entries.corrected(said["draft"], correction)
+    return statements(entries.for_the_last_reader(entry, correction, said["to_read"]))
+
+
+def outcomes(project: Project, parts: object) -> list[dict]:
+    """
+    Return an outcome for every sentence, in step with these verdicts.
+
+    The first sentence that can be meant is at fault in a part that isn't supported.
+    """
+    given = [item for item in parts if isinstance(item, dict)] if isinstance(parts, list) else []
+    doubted = {i.get("part"): i.get("fields") for i in given if i.get("verdict") != "SUPPORTED"}
+    made = []
+    for one in to_judge(project):
+        fields = doubted.get(one.part) or [one.field]
+        if one.part in doubted and one.field in fields:
+            made.append({"number": one.number, "outcome": "fault"})
+            del doubted[one.part]
+        else:
+            made.append({"number": one.number, "outcome": "stands", "page_index": 0})
+    return made
+
+
+def hand_in(project: Project, step: str, answer: object, told: dict | None = None):
     """Answer the step that a source is at, as an agent with a fresh brief does."""
     state = project.advance(KEY)
     assert state.step == step
-    return project.submit(KEY, step, state.token, copy.deepcopy(answer))
+    answer = copy.deepcopy(answer)
+    if step in ("review", "reread") and isinstance(answer, list):
+        answer = {"parts": answer}
+    if step in ("review", "reread") and "parts" in answer and "sentences" not in answer:
+        answer["sentences"] = outcomes(project, answer["parts"])
+    return project.submit(KEY, step, state.token, answer, told)
+
+
+def as_of_old(project: Project, step: str, answer: object) -> None:
+    """Keep an answer as 0.1.1 did, without an outcome for any sentence."""
+    state = project.look(KEY)
+    assert state.step == step
+    name = {"review": "review", "reread": "reading"}[step]
+    made = {"on": "2026-12-29", "model": "opus", **project.basis(KEY), "pictures": []}
+    project._dump(
+        project.path(KEY, f"{name}-{state.token}.json"),
+        {"made": made, "answer": copy.deepcopy(answer)},
+    )
 
 
 def written(folder: Path) -> Path:
