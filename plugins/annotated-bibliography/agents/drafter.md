@@ -55,7 +55,8 @@ any number that you take from a table: tables come out of a PDF badly.
 - **Further points** (optional): sound points that didn't fit, each with its quotation.
 - **Framing hook** (optional): one quotation that would open a passage well.
 - **Warning** (optional): what a reader should know about the text you had, such as missing tables,
-  a page that belongs to another article, or a version that isn't the published one.
+  a page that belongs to another article, or what it says of its own version, such as "accepted
+  manuscript".
 
 **Quotation marks are for the source's own words,** in every field. The program looks up each
 longer passage that stands in them. For a phrase of your own, leave them out.

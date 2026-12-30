@@ -13,8 +13,8 @@ picture, a link, or a heading of its own into the reader's document.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
@@ -49,7 +49,8 @@ class Finished:
     model: str
     notices: list[str]  # what has changed since, and doesn't undo it
     caution: str = ""  # the second agent's, about the source as a whole
-    sentences: int = 0  # how many the second agent went through one by one; 0 before 0.2.0
+    #: How many sentences of the draft got each outcome. Empty before 0.2.0.
+    outcomes: Mapping[str, int] = field(default_factory=dict)
 
     @cached_property
     def open_parts(self) -> dict[str, str]:
@@ -237,16 +238,18 @@ def _account(done: Finished) -> list[str]:
         "",
         f"- **Quotations, by a program:** the {count} quotations above stand in the source's text, "
         "on the pages given. Every longer passage in quotation marks, here or in what the agents "
-        "say, stands in the source, in what they were told of the paper, or in the draft. Line "
-        "breaks, spacing, and typographic marks are ignored, and are made plain here. The text can "
-        "lose the raising of a digit, so check an important number on the page.",
+        "say, stands in the source, in what they were told of the paper, or in the text that they "
+        "judged. Line breaks, spacing, and typographic marks are ignored, and are made plain here. "
+        "The text can lose the raising of a digit, so check an important number on the page.",
         "- **Meaning, by a second agent** that saw the source and the draft, and not how the "
         f"draft was made: {entries.tally(done.review)}. This is a judgement, not a proof.",
     ]
-    if done.sentences:
+    if count := sum(done.outcomes.values()):
+        stand, fault, own = (done.outcomes[it] for it in entries.OUTCOMES)
         lines.append(
-            f"- **Sentence by sentence:** the second agent gave an outcome for each of the "
-            f"draft's {done.sentences} sentences, and the program saw to it that none was left out."
+            f"- **Sentence by sentence:** the second agent gave an outcome for each of the draft's "
+            f"{count} sentences: {stand} stand, {fault} are at fault, and {own} say nothing of the "
+            "source. A program saw to it that none was left out."
         )
     if asked and done.second is None:
         lines.append(

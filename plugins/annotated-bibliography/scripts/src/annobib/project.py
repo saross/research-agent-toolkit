@@ -290,9 +290,8 @@ class Project:
             if step == "review":
                 said["review"], said["caution"] = entries.in_review(answer)
                 # A caution from before 0.2.0 was never to be read again: its entry is finished.
-                is_new = entries.goes_by_sentence(answer)
-                said["to_read"] = said["caution"] if is_new else ""
-                said["sentences"] = len(answer["sentences"]) if is_new else 0
+                said["to_read"] = said["caution"] if entries.goes_by_sentence(answer) else ""
+                said["outcomes"] = entries.outcomes_of(answer)
             elif step == "reread":
                 said["reading"] = entries.in_review(answer)[0]
             said.setdefault("made", []).append(made)
@@ -457,7 +456,7 @@ class Project:
             model=made.get("model", ""),
             notices=self._notices(citekey, said["made"]),
             caution=said["caution"],
-            sentences=said["sentences"],
+            outcomes=said["outcomes"],
         )
 
     def _notices(self, citekey: str, made: list[dict]) -> list[str]:

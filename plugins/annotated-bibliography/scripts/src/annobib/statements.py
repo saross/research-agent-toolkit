@@ -27,7 +27,10 @@ _SHORT = re.compile(
     r"(?:\b(?:e\.g|i\.e|cf|vs|etc|al|Fig|Figs|Tab|Eq|Sec|No|Nos|Dr|Prof|St|approx|ca|pp|p|vol|ed|eds)"
     r"|\b[A-Z])\.$"
 )
-_BREAK = re.compile(r"(?<=[.!?])([\"'\u201d\u2019)\]]*)\s+(?=[\"'\u201c\u2018(\[]*[A-Z0-9])")
+#: The last group is the first letter or digit of what follows.
+_BREAK = re.compile(r"(?<=[.!?])([\"'\u201d\u2019)\]*_]*)\s+(?=[\"'\u201c\u2018(\[*_]*([^\W_]))")
+#: Between two paragraphs, or before an item of a list.
+_PARAGRAPH = re.compile(r"\n\s*\n|\n(?=\s*(?:[-*+]|\d+[.)])\s)")
 
 
 @dataclass(frozen=True)
@@ -41,12 +44,17 @@ class Statement:
 
 
 def sentences(text: str) -> list[str]:
-    """Split a text into sentences. A wrong split does no harm: a number only says where to look."""
+    """
+    Split a text into sentences, in any script that puts a stop and a space between them.
+
+    One split too many does no harm, since a number only says where to look. One too few does: two
+    sentences would share an outcome.
+    """
     found = []
-    for paragraph in re.split(r"\n\s*\n", text.strip()):
+    for paragraph in _PARAGRAPH.split(text.strip()):
         paragraph, start = " ".join(paragraph.split()), 0
         for gap in _BREAK.finditer(paragraph):
-            if _SHORT.search(paragraph[start : gap.start()]):
+            if gap.group(2).islower() or _SHORT.search(paragraph[start : gap.start()]):
                 continue
             found.append(paragraph[start : gap.end()].strip())
             start = gap.end()

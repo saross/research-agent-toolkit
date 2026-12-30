@@ -46,7 +46,9 @@ starts anew: tell the user which ones, before anything else.
 ## 2. Say what it will cost, and wait
 
 Count the sources to be worked on. In tests, papers of 7 to 37 pages took 60,000 to 340,000 tokens
-each over all agents, mostly for reading, and 1 to 4 minutes. A book takes many times that.
+each over all agents, mostly for reading, and 1 to 4 minutes. A book takes many times that. Those
+tests were of version 0.1. This one takes more, and how much more hasn't been measured: the agents
+answer for every sentence, and the fourth reads the whole source if there is a caution. Say so.
 Tell the user how many sources there are, the total that this comes to, and which ones are left out
 and why. **Wait for a yes,** even for one source.
 
@@ -109,6 +111,6 @@ Then report, briefly:
 
 Say plainly what the checks do and don't show. **The quotation under each point is in the source's
 text,** on the page given: a program established that. **The readings** were judged by a second
-agent, sentence by sentence, and the corrected parts by one more, unless `reread = false` is set.
+agent, sentence by sentence since version 0.2.0, and the corrected parts by one more, unless `reread = false` is set.
 They are still for the user to judge, and some are wrong. **A claim has to be looked up in the source
 before it is cited.**

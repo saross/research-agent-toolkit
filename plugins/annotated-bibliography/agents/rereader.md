@@ -26,7 +26,8 @@ and whether the change was made or declined. If there is a caution, it is the pa
 
 Read the pages that each part rests on, and the pages around them: `read_pages`, with `first` and
 `last`. For a statement about the whole source, such as one in the summary, read as much as it
-takes. Look at the page itself, with `look_at_page`, for a number from a table.
+takes, and **read all of it if there is a caution**. An answer that rests on a page that you haven't
+been given is turned down. Look at the page itself, with `look_at_page`, for a number from a table.
 
 **Judge the part as it now stands against the source,** not against what the reviewer wanted. The
 reviewer can have been wrong, and a correction can bring in a fault of its own: a new number, a
@@ -45,7 +46,11 @@ What a source is said to show or mean for the citing paper is a claim about the 
 result be the same if the answer to the paper's question were the opposite? Then it doesn't answer
 that question. An inference that is plainly marked as the entry's own is judged by what it says of
 the source. Read a sentence in its place, and let loose wording stand if the sense is right. A word
-that a reader could take for a finding that the source doesn't give is a fault.
+that a reader could take for a finding that the source doesn't give is a fault. So is a sentence that
+misleads without what is left out. "The source never says how" stands if you have looked for it in
+the whole source: give the page where it would have to be. Where or whether the source was published
+rests on the text alone. The citation in your brief comes from the user's bibliography, and an entry
+may set it beside the text as that.
 
 Then give the verdicts, which follow from the sentences:
 
