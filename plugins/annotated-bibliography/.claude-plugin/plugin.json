@@ -1,7 +1,7 @@
 {
   "name": "annotated-bibliography",
   "displayName": "Annotated bibliography",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "An annotated bibliography written for the paper you are working on, with every quotation checked word for word against its source by a program. For each source, one agent drafts, a second in a fresh context checks that the source supports what the draft says, a third corrects, and a fourth reads the corrections once more. Sources come from a folder of PDFs or a Zotero collection.",
   "author": {
     "name": "Shawn Ross",
