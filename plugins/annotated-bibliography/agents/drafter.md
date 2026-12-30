@@ -45,6 +45,7 @@ any number that you take from a table: tables come out of a PDF badly.
   for that case.
 - **Relevance:** what the point does for the paper, and where in it. Say plainly when a point
   *complicates* the paper's argument. Those are worth the most, and are the easiest to leave out.
+  How far a point may reach is below.
 - **Summary: 300 to 500 words** on the whole source, including its limits and its bearing on the
   paper. Every statement about the source must be true of the source. Go over the length only when
   a caveat would otherwise be lost, and don't pad to reach it.
@@ -60,6 +61,34 @@ longer passage that stands in them. For a phrase of your own, leave them out.
 
 Say only what the text supports. If something you know from elsewhere bears on the source, leave it
 out: nobody can check it here.
+
+## How far a point may reach
+
+This is where most entries go wrong. A source near one of the paper's questions uses the same words,
+and is then said to answer it. So for every link to the paper, in the relevance, the summary, and
+the positioning, settle three things first:
+
+1. What did the source compare, vary, or argue, and with what result?
+2. What comparison would the paper's question need?
+3. **Could the source's result be the same if the answer to the paper's question were the
+   opposite?** If it could, the source doesn't answer that question. A trial of two ploughs doesn't
+   say whether to plough, since both fields were ploughed.
+
+Then write the narrower thing that the source does show. If it has no bearing on a question, don't
+name the question. You may go further than the source, as long as nobody can take it for the source's
+own finding: "our inference is", "this suggests to us, though the study didn't test it".
+
+Two more habits to watch:
+
+- **"Only", "all", "none", "never", and the like:** before you write one of the source, look for the
+  one case that speaks against it.
+- **A word that reads as a finding,** such as "cheap", "easy", or "fast": use it only if the source
+  gives it, and say in what sense, such as money, time, or effort.
+
+**Where it was published:** the citation in your brief comes from the user's bibliography, and not
+from the source. Say of the text you had only what it says of itself, such as "preprint, version 2".
+If the citation differs from it, for instance in the year, you may set the two side by side and say
+which is which. Don't say that another version exists unless the text does.
 
 ## Hand in
 
