@@ -17,12 +17,13 @@ For each source, a Markdown file with:
 
 - a summary of 300 to 500 words, and where the source stands towards your paper;
 - 3 to 7 key points, the most important to your paper first, each with its quotation, page, what it
-  says in other words, and whether it *supports*, *complicates*, or *extends* your argument;
+  says in other words, and whether it *supports*, *complicates*, or *extends* your argument, or is
+  *background* without a direct bearing on it;
 - **what is left for you to decide,** if anything: a correction that was declined, one that the last
   reader still doubts, or a statement that the source can't confirm;
 - **a caution from the second agent,** if it has one, about the source as a whole: which cases its
-  main figure covers, or what it never says. The fourth agent checks it, and the entry says what came
-  of that;
+  main figure covers, or what it never says. The fourth agent checks it. One that it
+  doubts is put to you to decide;
 - an account of how it was checked: what the second agent questioned, and what was done about it.
 
 And an index of all of them, by the strands of your literature review.

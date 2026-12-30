@@ -26,9 +26,9 @@ from typing import Any
 
 from .matching import QUOTED_WORDS, for_matching, is_quoted_from, quoted_passages, stands_in
 from .sources import surname
-from .statements import PROSE_FIELDS, PROSE_PARTS, Statement, ranges, statements
+from .statements import Statement, ranges, statements
 
-STANCES = ("supports", "complicates", "extends")
+STANCES = ("supports", "complicates", "extends", "background")
 VERDICTS = ("SUPPORTED", "OVERREACH", "UNSUPPORTED", "NOT CHECKABLE")
 #: What a reader says of one sentence.
 OUTCOMES = STANDS, FAULT, OWN = ("stands", "fault", "own")
@@ -48,7 +48,11 @@ POINT: Fields = {
     **QUOTED,
     "paraphrase": (str, True, "what the quotation says, in your words, and no more"),
     "relevance": (str, True, "what it does for the paper, and where in it"),
-    "stance": (str, True, "supports, complicates, or extends"),
+    "stance": (
+        str,
+        True,
+        "supports, complicates, extends, or background, if it has no direct bearing",
+    ),
 }
 FURTHER: Fields = {**QUOTED, "paraphrase": POINT["paraphrase"]}
 HOOK: Fields = {**QUOTED, "note": (str, True, "why it would open a passage well")}
@@ -330,6 +334,25 @@ def goes_by_sentence(answer: Any) -> bool:
     return isinstance(answer, dict) and "sentences" in answer
 
 
+def _check_kept_sentences(answer: Any) -> list[str]:
+    """
+    Check the outcomes of an answer that was taken in before: that they are whole in themselves.
+
+    They aren't held against the text again. A later version can split it otherwise, and an answer
+    that was complete must not come undone by that.
+    """
+    if not goes_by_sentence(answer):
+        return []
+    sound, problems = _objects(answer["sentences"], SENTENCE, "sentence")
+    if sorted(item["number"] for item in sound) != list(range(1, len(sound) + 1)):
+        problems.append("its outcomes have gaps, or numbers that come twice")
+    if any(item["outcome"] not in OUTCOMES for item in sound):
+        problems.append(f"an outcome is not one of {', '.join(OUTCOMES)}")
+    if any(item["outcome"] == STANDS and item.get("page_index") is None for item in sound):
+        problems.append("a sentence stands without a page")
+    return problems
+
+
 def outcomes_of(answer: Any) -> dict[str, int]:
     """Return how many sentences got each outcome. Empty for an answer from before 0.2.0."""
     if not goes_by_sentence(answer):
@@ -353,9 +376,10 @@ def _check_sentences(
     answer: Any, verdicts: list[dict], wanted: list[Statement], source: Source
 ) -> list[str]:
     """
-    Check the outcomes: exactly one for every sentence, and in step with these verdicts.
+    Check the outcomes: exactly one for every sentence, and no fault that its verdict passes over.
 
-    The two would else say different things of one text, and only the verdicts are acted on.
+    Only the verdicts are acted on, so such a fault would be lost. The other way round nothing is
+    lost: a part can mislead as a whole, by what it leaves out, while each of its sentences stands.
     """
     if not goes_by_sentence(answer):
         return ["there are no 'sentences': give an outcome for every numbered sentence"]
@@ -402,11 +426,6 @@ def _check_sentences(
         listed = ranges(one.number for one in own)
         if own and said == "SUPPORTED":
             problems.append(f"{name} is SUPPORTED, but a fault was found in it: sentence {listed}")
-        elif not own and said != "SUPPORTED" and (name in PROSE_PARTS or _all_prose(fields)):
-            problems.append(
-                f"{name} is {said}, but none of its sentences is marked as a fault. Mark the one "
-                "that says too much, or that misleads without what is left out"
-            )
         elif (verdict.get("change") or "").strip():
             if missed := sorted({one.field for one in own if one.field} - fields):
                 problems.append(
@@ -414,11 +433,6 @@ def _check_sentences(
                     "name it"
                 )
     return problems
-
-
-def _all_prose(fields: set[str]) -> bool:
-    """Say whether a verdict on a point is about its sentences alone, and not its quotation."""
-    return bool(fields) and fields <= set(PROSE_FIELDS)
 
 
 def check_review(answer: Any, entry: dict, source: Source, new: bool = False) -> list[str]:
@@ -431,8 +445,7 @@ def check_review(answer: Any, entry: dict, source: Source, new: bool = False) ->
 
     A caution is only looked through for passages in quotation marks. It stands for no verdict.
 
-    `new` is for a review that comes in now. Only then are its sentences checked: a later version
-    can split a text otherwise, and a review that was complete must not come undone by that.
+    `new` is for a review that comes in now. Only then are its outcomes held against the text.
     """
     if isinstance(answer, dict) and (problems := _shape(answer, REVIEW, "the review")):
         return problems
@@ -452,8 +465,8 @@ def check_review(answer: Any, entry: dict, source: Source, new: bool = False) ->
         if wrong := [str(field) for field in named if str(field) not in known]:
             problems.append(f"{name} has no field {', '.join(wrong)}")
     if new:
-        problems += _check_sentences(answer, sound, statements(parts_of(entry)), source)
-    return problems
+        return problems + _check_sentences(answer, sound, statements(parts_of(entry)), source)
+    return problems + _check_kept_sentences(answer)
 
 
 def changes(review: list[dict]) -> dict[str, dict]:
@@ -628,8 +641,8 @@ def check_second_reading(
     quotable = {**entry, CAUTION: caution}
     sound, problems = _check_verdicts(in_review(answer)[0], VERDICT, list(wanted), source, quotable)
     if new:
-        problems += _check_sentences(answer, sound, statements(wanted), source)
-    return problems
+        return problems + _check_sentences(answer, sound, statements(wanted), source)
+    return problems + _check_kept_sentences(answer)
 
 
 def to_decide(review: list[dict], correction: dict, second: list[dict] | None) -> dict[str, str]:
@@ -662,7 +675,7 @@ def to_decide(review: list[dict], correction: dict, second: list[dict] | None) -
             )
     if (doubt := read.get(CAUTION)) and doubt["verdict"] != "SUPPORTED":
         open_parts[CAUTION] = (
-            f"the second agent gave it, and the second reading calls it "
+            f"the second agent said this of the source as a whole, and the second reading calls it "
             f"{doubt['verdict'].lower()}: {doubt['note']}"
         )
     return open_parts

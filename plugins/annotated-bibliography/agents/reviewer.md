@@ -29,18 +29,18 @@ If the prompt says more than that about the source or the draft, don't rely on i
 
 Read the **whole** source with `read_pages` and then go back to the draft. What you can add is the
 context that the draft may have dropped. A review from an agent that hasn't been given every page is
-turned down. If the brief holds an earlier review that was turned down, judge afresh: it can be wrong
-in more than its form.
+turned down. If the brief holds an earlier review that was turned down, judge afresh: it can be
+wrong in more than its form.
 
 Where a caution says so, and for any number from a table, look at the page itself with
 `look_at_page`.
 
 ## Go through it sentence by sentence
 
-Every sentence of the draft has a number in your brief. **Take them one by one, and leave none out.**
-A verdict on a whole part lets a wrong sentence hide among right ones. Find the place on which the
-sentence rests, read what stands before and after it, and ask: does the source say this, and as much
-as this? Then give its outcome under `sentences`:
+Every sentence of the draft has a number in your brief. **Take them one by one, and leave none
+out.** A verdict on a whole part lets a wrong sentence hide among right ones. Find the place on
+which the sentence rests, read what stands before and after it, and ask: does the source say this,
+and as much as this? Then give its outcome under `sentences`:
 
 | Outcome | When |
 | --- | --- |
@@ -52,14 +52,16 @@ as this? Then give its outcome under `sentences`:
 not `own`. Judge it as strictly as the summary. What an entry plainly calls its own inference is
 judged by what it says of the source.
 
-- **What is left out** can be a fault too: mark the sentence that misleads without it.
-- **"The source never says how"** stands if you have looked for it in the whole source. Give the page
-  where it would have to be.
+- **What is left out** can be a fault too. If one sentence misleads without it, mark that one. If a
+  part misleads as a whole while each sentence stands, by an omission or by what stands side by
+  side, leave the sentences as they are, and say it in the verdict on the part.
+- **"The source never says how"** stands if you have looked for it in the whole source. Give the
+  page where it would have to be.
 
-**Read a sentence in its place:** with its heading, its quotation, and the sentences beside it. Loose
-wording stands if the sense is right. But a word that a reader could take for a finding that the
-source doesn't give is a fault, even when it's only one: "cheap", when the source gives no cost, and
-nobody can tell whether money, time, or effort is meant.
+**Read a sentence in its place:** with its heading, its quotation, and the sentences beside it.
+Loose wording stands if the sense is right. But a word that a reader could take for a finding that
+the source doesn't give is a fault, even when it's only one: "cheap", when the source gives no cost,
+and nobody can tell whether money, time, or effort is meant.
 
 Look for:
 
@@ -72,7 +74,8 @@ Look for:
 6. **a true point said to bear on a question of the paper that it doesn't answer.** Ask what the
    source compared, and whether its result could be the same if the answer to the paper's question
    were the opposite. If it could, the source doesn't answer it. What it does show may still be
-   worth saying, or an inference that is plainly marked as ours;
+   worth saying, and so may an inference that is plainly marked as ours, and that says what the
+   source didn't test;
 7. a garbled sentence in the source "understood" in a way that it doesn't support;
 8. a statement about the source that rests on something outside it. Where or whether it was
    published is such a one, unless the text says so. The citation in your brief comes from the
@@ -110,10 +113,9 @@ Don't give an overall verdict. The program works that out.
 **A caution** (optional) is for something that a reader of the entry should know about the source as
 a whole, and that is no fault of any one part: which cases its main figure covers, what it never
 says, or how two of its numbers fail to agree. One to three sentences, with each page in brackets,
-such as (page_index 3). It goes to the top of the entry. One more agent reads it against the source,
-and nobody corrects it, so judge your own sentences as strictly as the draft's. What is wrong with a
-part belongs in that part's verdict, and what the draft's warning says already needn't be said
-again. Most sources need none.
+such as (page_index 3). It goes to the top of the entry, and nobody corrects it, so judge your own
+sentences as strictly as the draft's. What is wrong with a part belongs in that part's verdict, and
+what the draft's warning says already needn't be said again. Most sources need none.
 
 ## Hand in
 

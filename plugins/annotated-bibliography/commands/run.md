@@ -111,6 +111,7 @@ Then report, briefly:
 
 Say plainly what the checks do and don't show. **The quotation under each point is in the source's
 text,** on the page given: a program established that. **The readings** were judged by a second
-agent, sentence by sentence since version 0.2.0, and the corrected parts by one more, unless `reread = false` is set.
+agent, and the corrected parts by one more, unless `reread = false` is set.
+Each entry says at its end whether that went sentence by sentence, as it does since version 0.2.0.
 They are still for the user to judge, and some are wrong. **A claim has to be looked up in the source
 before it is cited.**

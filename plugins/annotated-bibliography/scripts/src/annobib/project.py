@@ -498,7 +498,7 @@ class Project:
                 f"{self.target(state.citekey).name} was changed by hand, so it was left alone. "
                 "Move it away to have it written again"
             )
-        elif finished.caution:
+        elif finished.caution and entries.CAUTION not in finished.open_parts:
             remarks.append("a caution about the source as a whole: at the top of the entry")
         return State(**{**vars(state), "remarks": tuple(remarks)})
 

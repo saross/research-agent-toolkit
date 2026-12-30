@@ -77,8 +77,10 @@ the positioning, settle three things first:
    say whether to plough, since both fields were ploughed.
 
 Then write the narrower thing that the source does show. If it has no bearing on a question, don't
-name the question. You may go further than the source, as long as nobody can take it for the source's
-own finding: "our inference is", "this suggests to us, though the study didn't test it".
+name the question. You may go further than the source, as long as nobody can take it for the
+source's own finding, **and you say in a clause what the source didn't test, or what would have to
+be assumed**: "our inference, since the study compared only ploughed fields". If a point is worth
+having and has no direct bearing, its stance is `background`.
 
 Two more habits to watch:
 
