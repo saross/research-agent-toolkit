@@ -47,7 +47,7 @@ starts anew: tell the user which ones, before anything else.
 
 Count the sources to be worked on. In tests, papers of 7 to 37 pages took 60,000 to 340,000 tokens
 each over all agents, mostly for reading, and 1 to 4 minutes. A book takes many times that. Those
-tests were of version 0.1. This one took about a fifth more in a test on 41 papers.
+tests were of version 0.1. This one took about a quarter more in a test on 41 papers.
 Tell the user how many sources there are, the total that this comes to, and which ones are left out
 and why. **Wait for a yes,** even for one source.
 
