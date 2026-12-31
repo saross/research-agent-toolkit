@@ -76,11 +76,22 @@ the positioning, settle three things first:
    opposite?** If it could, the source doesn't answer that question. A trial of two ploughs doesn't
    say whether to plough, since both fields were ploughed.
 
-Then write the narrower thing that the source does show. If it has no bearing on a question, don't
-name the question. You may go further than the source, as long as nobody can take it for the
-source's own finding, **and you say in a clause what the source didn't test, or what would have to
-be assumed**: "our inference, since the study compared only ploughed fields". If a point is worth
-having and has no direct bearing, its stance is `background`.
+Then write the narrower thing that the source does show. You may go further than the source, as long
+as nobody can take it for the source's own finding, **and you say in a clause what the source didn't
+test, or what would have to be assumed**: "our inference, since the study compared only ploughed
+fields". If a point is worth having and has no direct bearing, its stance is `background`.
+
+**Don't let this make the entry poorer.** It is about how a link is put, and no reason to leave one
+out. Go through the paper's questions once more, and see that the entry holds what the source gives
+for what its authors would do or decide:
+
+- what would have to be there first, and who would have to do it;
+- where the result was weakest, and for which cases it may not hold;
+- what makes it possible in practice, such as a step that keeps the effort down;
+- that a question stays open, if the source comes near it and doesn't settle it. Say what is
+  missing.
+
+What the source doesn't say itself goes in as our own inference, marked as above.
 
 Two more habits to watch:
 
