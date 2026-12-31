@@ -334,7 +334,7 @@ def goes_by_sentence(answer: Any) -> bool:
     return isinstance(answer, dict) and "sentences" in answer
 
 
-def _check_kept_sentences(answer: Any) -> list[str]:
+def _check_kept_sentences(answer: Any, source: Source) -> list[str]:
     """
     Check the outcomes of an answer that was taken in before: that they are whole in themselves.
 
@@ -348,9 +348,28 @@ def _check_kept_sentences(answer: Any) -> list[str]:
         problems.append("its outcomes have gaps, or numbers that come twice")
     if any(item["outcome"] not in OUTCOMES for item in sound):
         problems.append(f"an outcome is not one of {', '.join(OUTCOMES)}")
-    if any(item["outcome"] == STANDS and item.get("page_index") is None for item in sound):
-        problems.append("a sentence stands without a page")
+    if any(
+        item["outcome"] == STANDS and item.get("page_index") not in source.pages for item in sound
+    ):
+        problems.append("a sentence stands without a page that is there")
     return problems
+
+
+def count_kept(answer: Any, noted: Any, judged: dict[str, Any]) -> list[str]:
+    """
+    Check that a kept answer has as many outcomes as when it was taken in.
+
+    Args:
+        answer: a review, or a second reading.
+        noted: how many there were then, or None if nobody noted it.
+        judged: the parts that it was about, which are counted if nobody did.
+    """
+    if not goes_by_sentence(answer):
+        return []
+    expected = len(statements(judged)) if noted is None else noted
+    if len(answer["sentences"]) == expected:
+        return []
+    return [f"it has {len(answer['sentences'])} outcomes, and had {expected} when it came in"]
 
 
 def outcomes_of(answer: Any) -> dict[str, int]:
@@ -466,7 +485,7 @@ def check_review(answer: Any, entry: dict, source: Source, new: bool = False) ->
             problems.append(f"{name} has no field {', '.join(wrong)}")
     if new:
         return problems + _check_sentences(answer, sound, statements(parts_of(entry)), source)
-    return problems + _check_kept_sentences(answer)
+    return problems + _check_kept_sentences(answer, source)
 
 
 def changes(review: list[dict]) -> dict[str, dict]:
@@ -642,7 +661,7 @@ def check_second_reading(
     sound, problems = _check_verdicts(in_review(answer)[0], VERDICT, list(wanted), source, quotable)
     if new:
         return problems + _check_sentences(answer, sound, statements(wanted), source)
-    return problems + _check_kept_sentences(answer)
+    return problems + _check_kept_sentences(answer, source)
 
 
 def to_decide(review: list[dict], correction: dict, second: list[dict] | None) -> dict[str, str]:

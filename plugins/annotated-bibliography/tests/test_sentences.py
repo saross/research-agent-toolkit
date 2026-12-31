@@ -353,6 +353,27 @@ def test_so_does_one_without_a_correction(answer, project, folder, entry, review
     assert Project(folder).advance(KEY).step == "done"
 
 
+@pytest.mark.parametrize("step", ["review", "reading"])
+def test_a_kept_answer_that_lost_its_end_does_not_pass_for_a_whole_one(
+    step, project, folder, entry, review
+) -> None:
+    """Whether or not somebody noted how many outcomes there were."""
+    hand_in(project, "draft", entry)
+    hand_in(project, "review", {"parts": review, "caution": SAID})
+    if step == "reading":
+        hand_in(project, "reread", [SUPPORTED])
+    file = kept(folder, step)
+    given = json.loads(file.read_text())
+    assert given["made"]["sentences"] == len(given["answer"]["sentences"]) > 1
+    given["answer"]["sentences"] = given["answer"]["sentences"][:1]
+    wanted = {"review": "review", "reading": "reread"}[step]
+    file.write_text(json.dumps(given))
+    assert "outcomes, and had" in Project(folder).look(KEY).problems[0]
+    del given["made"]["sentences"]
+    file.write_text(json.dumps(given))
+    assert Project(folder).look(KEY).step == wanted
+
+
 def test_a_complete_review_outlives_another_way_of_splitting(
     project, folder, entry, review, monkeypatch
 ) -> None:
@@ -377,7 +398,9 @@ def test_a_kept_review_is_still_looked_at(project, folder, entry, review) -> Non
     whole = given["answer"]["sentences"]
     stands = {"number": 1, "outcome": "stands", "page_index": 0}
     bare, other = {"number": 1, "outcome": "stands"}, {**stands, "outcome": "x"}
-    for damage in ("all stand", [{}], whole[1:], [*whole, whole[0]], [other], [bare]):
+    gone = [*whole[:-1], {**whole[-1], "page_index": 7}]
+    damages = ("all stand", [{}], whole[1:], [*whole, whole[0]], [other], [bare], gone)
+    for damage in (*damages, whole[:-1], whole[:1]):
         given["answer"]["sentences"] = damage
         file.write_text(json.dumps(given))
         assert Project(folder).look(KEY).step == "review", damage
