@@ -284,6 +284,9 @@ class Project:
             if made is not None:
                 source.also(made.get("own_words", ""))
                 problems = self.check(step, answer, said, source)
+                if step in ("review", "reread") and not problems:
+                    judged = self._judged(step, said)
+                    problems = entries.count_kept(answer, made.get("sentences"), judged)
             if problems or made is None:
                 return State(citekey, step, tuple(problems), token=token, said=said)
             said[ANSWERS[step]] = answer
@@ -297,6 +300,15 @@ class Project:
             said.setdefault("made", []).append(made)
             token = _digest(token, answer)
         return State(citekey, "done", said=said)
+
+    @staticmethod
+    def _judged(step: str, said: dict[str, Any]) -> dict[str, Any]:
+        """Return the parts of the entry that the reviewer, or the last reader, was to judge."""
+        if step == "review":
+            return entries.parts_of(said["draft"])
+        correction = said.get("correction") or {}
+        entry = entries.corrected(said["draft"], correction)
+        return entries.for_the_last_reader(entry, correction, said["to_read"])
 
     @staticmethod
     def _is_left(said: dict[str, Any]) -> bool:
@@ -409,6 +421,12 @@ class Project:
                 **(told or {}),
                 # Kept, so that an answer that quotes it holds when the description changes.
                 "own_words": self._own_words(citekey),
+                # Kept, so that an answer that lost some later doesn't pass for a complete one.
+                **(
+                    {"sentences": len(answer["sentences"])}
+                    if entries.goes_by_sentence(answer)
+                    else {}
+                ),
             },
             "answer": answer,
         }

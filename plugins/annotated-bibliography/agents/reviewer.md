@@ -75,7 +75,7 @@ Look for:
    source compared, and whether its result could be the same if the answer to the paper's question
    were the opposite. If it could, the source doesn't answer it. What it does show may still be
    worth saying, and so may an inference that is plainly marked as ours, and that says what the
-   source didn't test;
+   source didn't test, or what would have to be assumed;
 7. a garbled sentence in the source "understood" in a way that it doesn't support;
 8. a statement about the source that rests on something outside it. Where or whether it was
    published is such a one, unless the text says so. The citation in your brief comes from the

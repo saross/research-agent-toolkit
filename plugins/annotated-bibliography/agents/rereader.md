@@ -46,13 +46,13 @@ source bears out.
 What a source is said to show or mean for the citing paper is a claim about the source. Could its
 result be the same if the answer to the paper's question were the opposite? Then it doesn't answer
 that question. An inference that is plainly marked as the entry's own is judged by what it says of
-the source. Read a sentence in its place, and let loose wording stand if the sense is right. A word
-that a reader could take for a finding that the source doesn't give is a fault. So is a sentence
-that misleads without what is left out. If a part misleads only as a whole, say so in its verdict.
-"The source never says how" stands if you have looked for it in the whole source: give the page
-where it would have to be. Where or whether the source was published rests on the text alone. The
-citation in your brief comes from the user's bibliography, and an entry may set it beside the text
-as that.
+the source, and has to name what the source didn't test, or what would have to be assumed. Read a
+sentence in its place, and let loose wording stand if the sense is right. A word that a reader could
+take for a finding that the source doesn't give is a fault. So is a sentence that misleads without
+what is left out. If a part misleads only as a whole, say so in its verdict. "The source never says
+how" stands if you have looked for it in the whole source: give the page where it would have to be.
+Where or whether the source was published rests on the text alone. The citation in your brief comes
+from the user's bibliography, and an entry may set it beside the text as that.
 
 Then give the verdicts, which follow from the sentences:
 

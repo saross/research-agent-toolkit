@@ -32,9 +32,9 @@ with the pages around it: `read_pages`, with `first` and `last`. You needn't rea
 - **Don't put in anything new.** A correction says less than the draft, or says it more exactly.
   Hold each new sentence to the source as if somebody else had written it: "only" and "all" need the
   one case looked for that speaks against them, and what goes beyond the source is plainly marked as
-  our own inference, with what the source didn't test. A point without a direct bearing on the paper
-  has the stance `background`. Don't say where the source was published unless its text does. The
-  citation in your brief comes from the user's bibliography.
+  our own inference, with what the source didn't test, or what would have to be assumed. A point
+  without a direct bearing on the paper has the stance `background`. Don't say where the source was
+  published unless its text does. The citation in your brief comes from the user's bibliography.
 - A new quotation is copied from the text letter for letter, whole words only, with its page_index.
   Quotation marks elsewhere are for the source's own words too. The program looks them up.
 - Look at the page itself, with `look_at_page`, for any number you change.
