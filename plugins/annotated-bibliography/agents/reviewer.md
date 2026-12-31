@@ -102,6 +102,9 @@ some.
 - **`note`:** what the source says, and on which page_index.
 - **`change`:** exactly what to replace, and with what, so that someone who hasn't read your mind
   can do it. Ask for no change that is only a matter of taste.
+- **Mend a link before you cut it.** If a link to the paper goes too far, ask for the narrower one
+  that the source bears out, or for it to be marked as our own inference with what wasn't tested. Ask
+  for it to go only if nothing worth saying is left. Limits of the source are worth keeping.
 - **`fields`:** for a point or the framing hook, every field that must change, such as
   `paraphrase` and `relevance`. The others can't be touched, so think of what follows: a
   paraphrase that is cut back may leave the relevance or the stance claiming too much.

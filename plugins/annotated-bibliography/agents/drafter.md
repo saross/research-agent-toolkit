@@ -87,6 +87,8 @@ for what its authors would do or decide:
 
 - what would have to be there first, and who would have to do it;
 - where the result was weakest, and for which cases it may not hold;
+- what the source doesn't report, and a user would want to know before relying on it, such as what it
+  cost, or whether those who labelled its data agreed;
 - what makes it possible in practice, such as a step that keeps the effort down;
 - that a question stays open, if the source comes near it and doesn't settle it. Say what is
   missing.
