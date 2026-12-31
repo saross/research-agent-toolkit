@@ -90,7 +90,7 @@ In tests with Claude Opus, papers of 7 to 37 pages took 60,000 to 340,000 tokens
 reading, and 1 to 4 minutes. The lowest was a paper whose draft needed no correction, so that two
 agents were enough. The fourth agent's reading was 20 to 25% of the whole. A book takes many times
 that. Up to five sources are worked on at a time. These figures are from version 0.1. In a test
-on 41 papers, version 0.2.0 took about a fifth more: its agents work at a higher effort level, go
+on 41 papers, version 0.2.0 took about a quarter more: its agents work at a higher effort level, go
 through each entry sentence by sentence, and the fourth reads the whole source if there is a caution.
 
 The agents work at the effort level `high`, whatever level your session has. In a test with version
